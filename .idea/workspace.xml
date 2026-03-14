@@ -4,33 +4,8 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="7a156db2-a3af-4266-bb37-306b353c9222" name="Changes" comment="">
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/dto/AuctionStateDto.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/dto/BidUpdateMessage.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/dto/JoinRoomMessage.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/dto/PlaceBidMessage.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/dto/PlayerSelectedMessage.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/dto/PlayerSoldMessage.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/model/AuctionRoomState.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/model/AuctionStatus.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/model/Player.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/model/PlayerStatus.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/model/Role.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/model/Team.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/service/AuctionRoomService.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/config/CorsConfig.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/config/WebSocketConfig.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/entity/PlayerEntity.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/entity/RoomEntity.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/entity/TeamEntity.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/entity/TeamPlayerEntity.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/repository/PlayerRepository.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/repository/RoomRepository.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/repository/TeamPlayerRepository.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/repository/TeamRepository.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/rest/PlayerRestController.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/rest/RoomRestController.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/websocket/AuctionWebSocketController.java" afterDir="false" />
+    <list default="true" id="7a156db2-a3af-4266-bb37-306b353c9222" name="Changes" comment="removed port">
+      <change beforePath="$PROJECT_DIR$/.idea/compiler.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/compiler.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/resources/application.properties" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/resources/application.properties" afterDir="false" />
     </list>
@@ -61,29 +36,32 @@
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent">{
-  &quot;keyToString&quot;: {
-    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
-    &quot;RequestMappingsPanelOrder0&quot;: &quot;0&quot;,
-    &quot;RequestMappingsPanelOrder1&quot;: &quot;1&quot;,
-    &quot;RequestMappingsPanelWidth0&quot;: &quot;75&quot;,
-    &quot;RequestMappingsPanelWidth1&quot;: &quot;75&quot;,
-    &quot;RunOnceActivity.MCP Project settings loaded&quot;: &quot;true&quot;,
-    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
-    &quot;RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252&quot;: &quot;true&quot;,
-    &quot;RunOnceActivity.typescript.service.memoryLimit.init&quot;: &quot;true&quot;,
-    &quot;Spring Boot.BackendIplAuctionApplication.executor&quot;: &quot;Run&quot;,
-    &quot;git-widget-placeholder&quot;: &quot;master&quot;,
-    &quot;kotlin-language-version-configured&quot;: &quot;true&quot;,
-    &quot;last_opened_file_path&quot;: &quot;C:/Users/Harsha/Downloads/backend-ipl-auction&quot;,
-    &quot;node.js.detected.package.eslint&quot;: &quot;true&quot;,
-    &quot;node.js.detected.package.tslint&quot;: &quot;true&quot;,
-    &quot;node.js.selected.package.eslint&quot;: &quot;(autodetect)&quot;,
-    &quot;node.js.selected.package.tslint&quot;: &quot;(autodetect)&quot;,
-    &quot;nodejs_package_manager_path&quot;: &quot;npm&quot;,
-    &quot;vue.rearranger.settings.migration&quot;: &quot;true&quot;
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "Maven.backend-ipl-auction [org.apache.maven.plugins:maven-install-plugin:3.1.4:help].executor": "Run",
+    "Maven.backend-ipl-auction [org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file].executor": "Run",
+    "Maven.backend-ipl-auction [org.apache.maven.plugins:maven-install-plugin:3.1.4:install].executor": "Run",
+    "ModuleVcsDetector.initialDetectionPerformed": "true",
+    "RequestMappingsPanelOrder0": "0",
+    "RequestMappingsPanelOrder1": "1",
+    "RequestMappingsPanelWidth0": "75",
+    "RequestMappingsPanelWidth1": "75",
+    "RunOnceActivity.MCP Project settings loaded": "true",
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252": "true",
+    "RunOnceActivity.typescript.service.memoryLimit.init": "true",
+    "Spring Boot.BackendIplAuctionApplication.executor": "Run",
+    "git-widget-placeholder": "master",
+    "kotlin-language-version-configured": "true",
+    "last_opened_file_path": "C:/Users/Harsha/Downloads/backend-ipl-auction",
+    "node.js.detected.package.eslint": "true",
+    "node.js.detected.package.tslint": "true",
+    "node.js.selected.package.eslint": "(autodetect)",
+    "node.js.selected.package.tslint": "(autodetect)",
+    "nodejs_package_manager_path": "npm",
+    "vue.rearranger.settings.migration": "true"
   }
-}</component>
+}]]></component>
   <component name="RunManager">
     <configuration name="BackendIplAuctionApplication" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot" nameIsGenerated="true">
       <module name="backend-ipl-auction" />
@@ -109,11 +87,33 @@
       <option name="presentableId" value="Default" />
       <updated>1773075823297</updated>
       <workItem from="1773075824488" duration="47000" />
-      <workItem from="1773075932661" duration="26156000" />
+      <workItem from="1773075932661" duration="27767000" />
     </task>
+    <task id="LOCAL-00001" summary="Backend Code">
+      <option name="closed" value="true" />
+      <created>1773489241230</created>
+      <option name="number" value="00001" />
+      <option name="presentableId" value="LOCAL-00001" />
+      <option name="project" value="LOCAL" />
+      <updated>1773489241230</updated>
+    </task>
+    <task id="LOCAL-00002" summary="removed port">
+      <option name="closed" value="true" />
+      <created>1773489314905</created>
+      <option name="number" value="00002" />
+      <option name="presentableId" value="LOCAL-00002" />
+      <option name="project" value="LOCAL" />
+      <updated>1773489314905</updated>
+    </task>
+    <option name="localTasksCounter" value="3" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
     <option name="version" value="3" />
+  </component>
+  <component name="VcsManagerConfiguration">
+    <MESSAGE value="Backend Code" />
+    <MESSAGE value="removed port" />
+    <option name="LAST_COMMIT_MESSAGE" value="removed port" />
   </component>
 </project>
