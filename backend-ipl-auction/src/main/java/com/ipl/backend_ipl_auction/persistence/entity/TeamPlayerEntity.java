@@ -1,0 +1,29 @@
+package com.ipl.backend_ipl_auction.persistence.entity;
+
+import jakarta.persistence.*;
+import lombok.Data;
+
+@Entity
+@Table(name = "team_players")
+@Data
+public class TeamPlayerEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, length = 50)
+    private String playerId;
+
+    @Column(nullable = false)
+    private String playerName;
+
+    private String playerRole;
+
+    private double price;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "team_id")
+    private TeamEntity team;
+}
+
