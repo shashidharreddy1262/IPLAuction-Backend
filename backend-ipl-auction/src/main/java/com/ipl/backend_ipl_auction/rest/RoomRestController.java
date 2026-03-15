@@ -1,12 +1,12 @@
 package com.ipl.backend_ipl_auction.rest;
 
 import com.ipl.backend_ipl_auction.auction.dto.AuctionStateDto;
+import com.ipl.backend_ipl_auction.auction.dto.CreateRoomRequest;
 import com.ipl.backend_ipl_auction.auction.dto.PlayerResultDto;
 import com.ipl.backend_ipl_auction.auction.dto.RoomResultsDto;
 import com.ipl.backend_ipl_auction.auction.dto.TeamResultDto;
 import com.ipl.backend_ipl_auction.auction.service.AuctionRoomService;
 import com.ipl.backend_ipl_auction.persistence.entity.RoomEntity;
-import com.ipl.backend_ipl_auction.persistence.entity.TeamEntity;
 import com.ipl.backend_ipl_auction.persistence.entity.TeamPlayerEntity;
 import com.ipl.backend_ipl_auction.persistence.repository.RoomRepository;
 import com.ipl.backend_ipl_auction.persistence.repository.TeamPlayerRepository;
@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -33,8 +34,8 @@ public class RoomRestController {
     private final TeamPlayerRepository teamPlayerRepository;
 
     @PostMapping
-    public ResponseEntity<String> createRoom() {
-        String roomId = auctionRoomService.createRoom();
+    public ResponseEntity<String> createRoom(@RequestBody(required = false) CreateRoomRequest request) {
+        String roomId = auctionRoomService.createRoom(request);
         return ResponseEntity.ok(roomId);
     }
 

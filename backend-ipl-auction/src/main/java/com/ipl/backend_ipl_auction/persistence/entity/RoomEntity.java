@@ -21,6 +21,14 @@ public class RoomEntity {
 
     private Instant createdAt = Instant.now();
 
+    /** Max players per team for this room (default 25). */
+    @Column(name = "max_players_per_team")
+    private Integer maxPlayersPerTeam = 25;
+
+    /** Budget in Cr per team for this room (default 120). */
+    @Column(name = "budget_cr_per_team")
+    private Double budgetCrPerTeam = 120.0;
+
     @OneToMany(mappedBy = "room", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<TeamEntity> teams = new ArrayList<>();
 }
