@@ -16,6 +16,14 @@ public class RoomEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @lombok.ToString.Exclude
+    @Column(name = "auctioneer_code_hash", length = 64)
+    private String auctioneerCodeHash;
+
+    @Column(name = "auctioneer_name", length = 100)
+    private String auctioneerName;
+
     @Column(nullable = false, unique = true)
     private String roomCode;
 

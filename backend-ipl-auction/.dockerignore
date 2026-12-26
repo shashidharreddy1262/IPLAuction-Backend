@@ -24,3 +24,7 @@ target/
 *.log
 tmp/
 temp/
+
+fantasy-output/
+
+config/application.properties

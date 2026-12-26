@@ -1,0 +1,18 @@
+{
+  "status": "success",
+  "data": {
+    "id": "5a984dfc-39ac-4833-9d0b-5b080533c12e",
+    "name": "Australia vs New Zealand, 3rd Test (partial sample)",
+    "matchEnded": false,
+    "scorecard": [{
+      "batting": [{
+        "batsman": {"id": "d6720897-e81d-4703-bf33-d2b60c973d30", "name": "Travis Head"},
+        "r": 48, "4s": 5, "6s": 0
+      }],
+      "bowling": [{
+        "bowler": {"id": "36e929d1-32f1-4d41-96c2-7df1364d0bab", "name": "Matt Henry"},
+        "w": 1, "r": 20
+      }]
+    }]
+  }
+}

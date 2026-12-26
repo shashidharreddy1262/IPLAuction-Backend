@@ -8,6 +8,7 @@ import lombok.Data;
  */
 @Data
 public class CreateRoomRequest {
+    private String auctioneerName;
 
     /** Max players per team (default 25). */
     private Integer maxPlayersPerTeam;

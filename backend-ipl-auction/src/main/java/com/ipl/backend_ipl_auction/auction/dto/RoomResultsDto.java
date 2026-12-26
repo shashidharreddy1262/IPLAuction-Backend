@@ -9,6 +9,7 @@ import java.util.List;
 @Builder
 public class RoomResultsDto {
     private String roomId;
+    private String auctionStatus;
     private List<TeamResultDto> teams;
 }
 

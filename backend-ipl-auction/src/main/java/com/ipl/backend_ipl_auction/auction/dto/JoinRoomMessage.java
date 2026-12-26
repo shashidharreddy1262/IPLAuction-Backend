@@ -8,5 +8,7 @@ public class JoinRoomMessage {
     private String roomId;
     private String displayName;
     private Role role;
+    @lombok.ToString.Exclude
+    private String rejoinCode;
 }
 

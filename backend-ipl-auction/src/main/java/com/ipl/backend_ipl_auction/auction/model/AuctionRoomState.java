@@ -19,21 +19,17 @@ public class AuctionRoomState {
      */
     private String auctioneerSessionId;
 
-    /**
-     * Display name of the auctioneer as provided on JOIN.
-     * Used to safely re-bind a refreshed WebSocket session to the same auctioneer.
-     */
-    private String auctioneerName;
+    // Only a connected session owns the seat. Disconnecting keeps the team and its squad.
+    private final Map<Long, String> teamSessions = new HashMap<>();
 
     private Player currentPlayer;
     private double currentBid;
     private Long highestBidderTeamId;
 
+    private final Map<String, Player> playerOverrides = new HashMap<>();
     private final List<Player> availablePlayers = new ArrayList<>();
     private final List<Player> unsoldPlayers = new ArrayList<>();
     private final Map<Long, Team> teams = new LinkedHashMap<>();
-
-    private final Map<String, Role> participants = new HashMap<>();
 
     private final Lock lock = new ReentrantLock();
 }

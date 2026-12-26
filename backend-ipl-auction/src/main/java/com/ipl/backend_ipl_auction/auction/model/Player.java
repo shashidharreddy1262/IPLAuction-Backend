@@ -2,9 +2,11 @@ package com.ipl.backend_ipl_auction.auction.model;
 
 import lombok.Builder;
 import lombok.Data;
+import lombok.extern.jackson.Jacksonized;
 
 @Data
-@Builder
+@Jacksonized
+@Builder(toBuilder = true)
 public class Player {
     private String id;
     private String name;

@@ -22,6 +22,9 @@ public class TeamPlayerEntity {
 
     private double price;
 
+    // Null until the first swap. The original auction price stays with the player.
+    private Long originalTeamId;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "team_id")
     private TeamEntity team;

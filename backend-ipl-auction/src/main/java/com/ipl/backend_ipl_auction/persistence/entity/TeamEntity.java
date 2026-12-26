@@ -15,6 +15,11 @@ public class TeamEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @lombok.ToString.Exclude
+    @Column(name = "rejoin_code_hash", length = 64)
+    private String rejoinCodeHash;
+
     @Column(nullable = false)
     private String name;
 

@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Optional;
 
 public interface TeamRepository extends JpaRepository<TeamEntity, Long> {
-    Optional<TeamEntity> findByRoomAndName(RoomEntity room, String name);
+    Optional<TeamEntity> findByRoomAndNameIgnoreCase(RoomEntity room, String name);
 
     List<TeamEntity> findByRoomId(Long roomId);
 }
