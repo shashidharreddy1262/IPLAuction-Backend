@@ -2,70 +2,119 @@
 
 Deploy the backend and React client together. Use HTTPS in deployment. Keep each room on one server instance because live sessions and room locks are process-local.
 
-## How to play across days
+## Google Sign-In
 
-1. Create a room. Share the public room link. Each person should save their own **Private rejoin code** somewhere safe. Anyone with a code can take over that seat.
-2. Check the registered team list before choosing **Start the auction**. Starting locks the roster, even if fewer than ten teams joined. Nobody can register a new team while running, paused or ended.
-3. Choose **Pause auction** to stop, including during a bid. Wait for the paused confirmation before closing tabs. **End auction** is final.
-4. The auctioneer chooses **Resume room** and participants choose **Join room**. Enter the same room ID. The browser remembers the last name for each role and the code for each seat. On another device, use the original team name and enter the private code when prompted.
-5. The auctioneer clicks **Resume auction**. The current player, leading team, bid, squads, budgets, unsold players and re-auction pool are restored. Closing a tab alone does not pause the room.
-6. For a lost team code, verify the owner and use **Recover a team**. Share the replacement privately. This revokes the previous code and session. The first connected tab keeps control. A second tab is rejected even with a valid code. Closing a tab releases its seat without deleting its team. After a network failure allow time for the previous connection to expire.
+1. Select or create a project in [Google Cloud](https://console.cloud.google.com/). Under **Google Auth Platform**, set up the app name, support email and audience. Choose **External** for friends with personal Google accounts.
+2. Open [Clients](https://console.cloud.google.com/auth/clients), choose **Create client**, then **Web application**. Add `http://localhost` and `http://localhost:5173` as authorized JavaScript origins. This app uses the Google Identity Services popup with a JavaScript callback. Leave redirect URIs empty.
+3. Copy the public client ID ending in `.apps.googleusercontent.com`. Set `GOOGLE_CLIENT_ID` in the backend run configuration or put `auction.google-client-id=YOUR_WEB_CLIENT_ID` in the ignored `config/application.properties`. No client secret is needed. Restart Spring Boot, run the React app at `http://localhost:5173` and refresh the page. Room entry requires a configured client ID.
+4. For deployment, add the exact HTTPS frontend origin in Google Cloud and set `FRONTEND_ORIGIN` to it. Use the same site for the frontend, backend and WebSocket endpoint so the browser sends the HTTP-only session cookie. Configure secure cookies for HTTPS. See [Google's setup instructions](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
 
-For example, Bunty and eight friends join on day one. On day two, Bunty can join from the same browser with the original name and room ID. On a new phone, close the original tab and enter the private code when prompted. If the original code is lost, the auctioneer can select Bunty under **Recover a team**, reset access and privately send the replacement. Both the old code and the original session lose access. The team count stays at nine.
+## Enter and return to a room
 
-Browser storage is local to the site and browser profile. Avoid shared profiles. Clearing site data erases the codes.
+1. Choose **Enter the auction room** on the home page. You can explore **Create room** and **Join room** on `/auction` before signing in with Google. Sign in to submit. You can host or play in many rooms. Each room allows one seat per account and email, including the auctioneer.
+2. In **Create room**, enter your auctioneer name. Use the plus and minus buttons or type the squad limits (defaults 20–25) and purse (default ₹120 Cr). Share the room ID or link.
+3. Participants choose **Join room** and enter a team name and room ID. A shared link fills in the room ID. Email updates are optional for either role.
+4. **Start the auction** locks the roster. Verify all teams are present first. The room needs enough players for all teams to reach the minimum. No new teams can register once the auction starts.
+5. Choose **Pause auction** to stop bids. Closing a tab leaves the auction status unchanged. The server saves accepted actions, including the current player, leading bid, squads, budgets and remaining pool. A running room can still receive bids while the auctioneer is away.
+6. Sign in with the same Google account on any device. In **My rooms**, auctioneers choose **Resume** and participants choose **Join**. Only the auctioneer can resume a paused auction. Close the previous tab first. After a network failure, allow time for the previous connection to expire.
+7. Finish the active lot and meet each squad minimum before choosing **End auction**. This action is final and returns everyone home with the room ID filled in. To return later, choose **Leaderboard** on the home page and enter the ID, or select **Results** under **My rooms** below the room controls on `/auction`.
+8. For a new room, the auctioneer opens **Team management → Trading window**, sets one or two windows in IST and selects **Publish trading dates**. Review both windows first. The published schedule is final.
 
 ## Upgrading existing rooms
 
-With Hibernate schema updates enabled, the new columns are added on startup. For manually managed MySQL schemas, apply only missing columns before starting the new server.
+Existing Google-linked seats continue to work. Private rejoin codes and team resets have been retired. Legacy seats without a Google subject cannot sign in to control a team or auction. A name, contact email or room ID alone does not establish ownership. Room results remain readable. The upgrade leaves obsolete code-hash columns untouched.
+
+Hibernate schema update adds the new columns at startup. On a manually managed MySQL database, apply only missing columns.
 
 ```sql
-ALTER TABLE rooms ADD COLUMN auctioneer_code_hash VARCHAR(64);
 ALTER TABLE rooms ADD COLUMN auctioneer_name VARCHAR(100);
-ALTER TABLE teams ADD COLUMN rejoin_code_hash VARCHAR(64);
+ALTER TABLE rooms ADD COLUMN auctioneer_email VARCHAR(254);
+ALTER TABLE rooms ADD COLUMN auctioneer_google_subject VARCHAR(255);
+ALTER TABLE rooms ADD COLUMN auctioneer_google_email VARCHAR(254);
+ALTER TABLE rooms ADD COLUMN trade_opens_at DATETIME(6);
+ALTER TABLE rooms ADD COLUMN trade_closes_at DATETIME(6);
+ALTER TABLE rooms ADD COLUMN second_trade_opens_at DATETIME(6);
+ALTER TABLE rooms ADD COLUMN second_trade_closes_at DATETIME(6);
+ALTER TABLE rooms ADD COLUMN trade_setup_pending BIT(1) NULL;
+ALTER TABLE teams ADD COLUMN leaderboard_email VARCHAR(254);
+ALTER TABLE teams ADD COLUMN google_subject VARCHAR(255);
+ALTER TABLE teams ADD COLUMN google_email VARCHAR(254);
 ALTER TABLE room_state ADD COLUMN reauction_player_ids TEXT;
 ```
 
-Rooms with an existing code but no auctioneer name reserve the name on the next authenticated auctioneer join. Older rooms with no code have no proof of ownership. A trusted database administrator must verify the auctioneer and issue the first code. In a private MySQL session, replace the room ID below. Only share the generated code if exactly one row was updated.
-
-```sql
-SET @code = LOWER(HEX(RANDOM_BYTES(16)));
-UPDATE rooms SET auctioneer_code_hash = SHA2(@code, 256)
-WHERE room_code = 'ROOM_ID' AND auctioneer_code_hash IS NULL;
-SELECT IF(ROW_COUNT() = 1, @code, NULL) AS private_auctioneer_code;
-SET @code = NULL;
-```
-
-The auctioneer can then issue team codes using **Recover a team**. For a lost auctioneer code in a new room, an administrator can rotate it using the same procedure without the null check after verifying ownership. Restart the instance to clear old sessions.
-
 ## Client contract
 
-- POST /api/rooms accepts auctioneerName to reserve that name, keeps the room code in the response body and returns the private owner code once in X-Auctioneer-Code. Never place codes in URLs, public topics or logs.
-- On every STOMP connection subscribe to /topic/room/{roomId}/state and /user/queue/{joined,errors,reset} as separate destinations. Send displayName, role and optional rejoinCode to /app/rooms/{roomId}/join. The private joined reply contains teamId and an issuedCode for new teams. Wait for confirmation before enabling controls.
-- Send pause or resume under /app/rooms/{roomId}/. Only RUNNING auctions accept player actions. Send playerId, teamId and bidAmount for place-bid. Errors return privately as a message field. OCCUPIED indicates an active tab and REVOKED indicates an auctioneer reset. The reset-team-code operation accepts teamId and replies privately with teamId and code.
-- GET /api/rooms/{roomId}/state and public room topics remain readable by room code. These do not grant control of a team or the auction.
+- Use credentials with `GET /api/auth/session`. It returns 204 when Google is unconfigured, a public client ID and nonce before sign-in, or the current account and memberships. POST the credential to `/api/auth/google`. The backend verifies the signature, issuer, audience, expiration, verified email and nonce. Sign in again after server restart or session expiry.
+- Send the session cookie and `X-Auction-Session` header for `POST /api/auth/rooms` and `POST /api/auth/logout`. The old unauthenticated `POST /api/rooms` returns 401. Keep credentials, email and session keys out of URLs, public topics and logs.
+- Room creation returns a plain room ID. Omit `auctioneerEmail` to skip leaderboard email. Schedule trading separately after the auction.
 
-## Trading after the auction
+```json
+{
+  "auctioneerName": "Host",
+  "minPlayersPerTeam": 20,
+  "maxPlayersPerTeam": 25,
+  "budgetCrPerTeam": 120
+}
+```
 
-Trading opens automatically on ENDED and stays available when participants rejoin. There is no automatic deadline. Use **Join room** with the original team, or select **Rejoin for weekly picks and trades** from the results page. An auctioneer can see updated squads and recover a team code but cannot accept trades.
+- Subscribe to `/topic/room/{roomId}/state`, `/user/queue/joined` and `/user/queue/errors`. Send `displayName`, `role` and `sessionKey` to `/app/rooms/{roomId}/join` using the same browser session. Participants can supply their verified `email` for updates. Wait for the joined reply with `teamId` before enabling controls.
+- `OCCUPIED` indicates another active tab. Live entry into a completed room returns `ENDED`. Send `results: true` only for an existing seat in a completed room.
+- Send `start` with `{}`, `pause` or `resume` under `/app/rooms/{roomId}/`. Both limits come from room creation. Only running auctions accept bids. Send `playerId`, `teamId` and `bidAmount` for `place-bid`.
+- The room ID grants read access to public state, results and leaderboard. Team or auctioneer actions require a verified seat.
 
-Sending a one-for-one offer is the sender's approval. Only the recipient can accept or decline. The sender can withdraw while pending. Approval exchanges the two team_players ownership references in one transaction and expires any competing offers involving either player. Purses and auction prices stay fixed. Results show the current squad alongside the original auction bid totals. Fantasy points follow the squad at match start.
+## Catalog changes after an auction
 
-The React client subscribes to /user/queue/trades for its team's offers and history. The public /topic/room/{roomId}/trades signal only requests a refresh. Send these STOMP messages under /app/rooms/{roomId}/ using a joined participant session.
+Completed rooms restore squads and winning prices from saved purchases. Missing available or unsold players are omitted from the replacement list. Weekly picks and trades use the linked Google account. An unfinished bid in an older completed room does not count as a purchase.
+
+For an auction that has not ended, restore any missing pool or current player records under their original IDs before resuming.
+
+## Trading windows
+
+New rooms report `AWAITING_SETUP` and reject offers until the auctioneer publishes a schedule and a window opens. After joining the ended room with `results: true`, the auctioneer sends `/app/rooms/{roomId}/schedule-trading` once. Use local times in Asia/Kolkata without an offset. Omit both second-window fields for a single window.
+
+```json
+{
+  "tradeOpensAt": "2027-03-15T09:00",
+  "tradeClosesAt": "2027-03-27T18:00",
+  "secondTradeOpensAt": "2027-04-25T19:00",
+  "secondTradeClosesAt": "2027-04-25T19:30"
+}
+```
+
+The form initially suggests the current time through seven days later. The first closing time must be in the future. Each window must close after opening, and a second window must start at or after the first closes. The server includes the opening instant and excludes the closing instant.
+
+The trade board reports the published dates in `window.intervals`. The phase is `SCHEDULED` with the next `opensAt`, `FIRST_WINDOW` or `SECOND_WINDOW` with `closesAt`, then `CLOSED`. The client displays these instants in IST and refreshes at the next boundary. Existing rooms retain their dates.
+
+For older rooms without custom dates, the server uses `ipl_fixtures` for `fantasy.season` (default 2027). Import the [test fixtures](src/main/resources/db/README-ipl-2027.md) if needed. Times use Asia/Kolkata.
+
+- Pre-season trading opens when the auction ends and closes at 6 PM the day before match 1, March 27 for the 2027 test calendar.
+- Mid-season trading requires the auctioneer to confirm match 35 has finished on the results page. The schedule only contains start times. The server accepts confirmation once, after the scheduled start of match 35 and before match 36 starts. With the dummy fixtures that interval is April 25 from 3:30 PM to 7:30 PM. Trading closes at the start of match 36.
+
+Select one or more players from each side. Both squads must stay within room limits. There is no trade count limit. The sender may withdraw until the recipient accepts or declines. Offers without explicit acceptance expire at closing.
+
+Acceptance starts a six-hour vote. Each other registered team gets one vote, including offline teams. The auctioneer and the two owners cannot vote. Five of eight approvals are needed in a ten-team room. A tie fails. The decision takes effect as soon as the outcome is certain. With only two teams the swap is immediate.
+
+A vote already underway continues after closing. At six hours, each missing vote counts as approval. The server checks deadlines on every trade request and every 30 seconds, including after a restart. Settlement rechecks both rosters and transfers all players in one transaction. Competing offers involving those players expire. Purses, original auction totals and past match ownership stay intact.
+
+### WebSocket messages
+
+Send messages under `/app/rooms/{roomId}/` after joining. Subscribe to `/user/queue/trades` for the private board. The public `/topic/room/{roomId}/trades` signal requests a refresh. The board includes the window, eligible and required vote counts, visible offers, deadlines, vote totals and the caller’s vote. An open offer has status `PENDING`. Its `voting` flag distinguishes a ballot from a private proposal.
 
 | Destination | Payload |
 | --- | --- |
-| trades | {} |
-| trade-offer | recipientId, offeredPlayerId, requestedPlayerId |
-| trade-decision | offerId and action (ACCEPT, DECLINE or WITHDRAW) |
+| `trades` | `{}` |
+| `schedule-trading` | Schedule above, from the auctioneer after the auction ends |
+| `open-midseason` | `{}` from the auctioneer for legacy fixture-based rooms |
+| `trade-offer` | `{"recipientId":2,"offeredPlayerIds":["p1"],"requestedPlayerIds":["p2","p3"]}` |
+| `trade-decision` | `{"offerId":42,"action":"ACCEPT"}` with `ACCEPT`, `DECLINE`, `WITHDRAW`, `APPROVE` or `REJECT` |
 
-The normal Hibernate update adds trade_offers and the nullable team_players.original_team_id column. A null original owner means the player has never moved. For manual MySQL deployments apply the migration in src/main/resources/db/trading.sql before deploying the server.
+Hibernate schema update adds the columns on startup. For manual MySQL deployments, use `src/main/resources/db/trading.sql` if the original trading tables are missing, then apply `trade-voting.sql` once. Previous one-for-one deals still use their original player IDs.
 
 ## Player changes
 
 The auctioneer can open **Manage player sets** before starting. Add a player, edit a name or set, replace a withdrawal, or remove a player. Each change belongs to the current room. Other rooms and the shared players table keep their original catalog.
 
-After the auction ends, use **Replace a squad player**. Select a team and player, then choose an unowned player or enter a new one. The new player keeps the squad slot and price. The purse stays unchanged. Pending trades for the outgoing player expire. Owners should review affected weekly picks.
+After the auction ends, the auctioneer opens **Manage players** and chooses **Replace a squad player**. Select a team and player, then choose an unowned player or enter a new one. For a new player, enter their base price. The replacement keeps the squad slot and the original final bid. The purse stays unchanged. Pending trades for the outgoing player expire. Owners should review affected weekly picks.
 
 Send the following fields to `/app/rooms/{roomId}/manage-player`. Subscribe to `/user/queue/players` for confirmation, `/user/queue/errors` for failures and the normal room state topic for updates.
 
@@ -79,8 +128,15 @@ Send the following fields to `/app/rooms/{roomId}/manage-player`. Subscribe to `
 
 A player needs name, role, basePriceCr and setNumber. Supply id for CricketData matching. Leaving it blank generates a local ID. Optional fields include setContains, country, capped and franchise.
 
-## Bid summary
+## Room results
 
-After the auction, `GET /api/rooms/{roomId}/results` includes playersBidFor, playersBought, playersMissed and missedPlayers per team. Each missed entry has id, name and highestBidCr. Count one player across all accepted bids and re-auctions. Results preserve the auction outcome through trades and replacements. Purchases from older auctions still count. Their losing bids were never stored.
+Opening **Results** from **My rooms** shows section choices. **View leaderboard** on the home page opens the rankings directly for a completed room.
+
+- **Overview** contains **My squad** and **Leaderboard**. Select a team to see its purse, spending, squad size, roster and auction bids. The leaderboard ranks the room by fantasy points for the configured match.
+- **Team management** contains **Weekly picks**, **Trading window** and the **IPL 2027 schedule**. The auctioneer sees **Manage players** in place of **Weekly picks**. Sign in with your auction account to manage the room or your team. **Room access** shows the connection status and squad limits.
+
+`GET /api/rooms/{roomId}/results` returns each player's role, base price (`basePriceCr`) and final purchase price (`soldPriceCr`). The server uses room-specific prices, the opening bid or the original catalog entry for older purchases. If none exists, the base price is unknown.
+
+Each team's `playersBidFor`, `playersBought` and `playersMissed` count distinct players at auction, even after trades and replacements. Each entry in `missedPlayers` includes `id`, `name`, `highestBidCr`, `winningBidCr` and `runnerUp`. **Missed by one bid** means this team placed the bid immediately before the sale-winning bid. **Outbid earlier** contains the remaining misses. Earlier rooms without bid history can show purchases but cannot reconstruct losing bids.
 
 Hibernate update creates auction_bids, weekly_picks, player_replacements and the nullable room_state.player_overrides JSON column. On manually managed MySQL schemas apply `src/main/resources/db/auction-season.sql` once after the trading migration.

@@ -18,6 +18,6 @@ public class TeamResultDto {
     private int playersMissed;
     private List<MissedPlayer> missedPlayers;
 
-    public record MissedPlayer(String id, String name, double highestBidCr) {}
+    public record MissedPlayer(String id, String name, double highestBidCr, Double winningBidCr, boolean runnerUp) {}
 }
 

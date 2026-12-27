@@ -3,6 +3,7 @@ package com.ipl.backend_ipl_auction.auction.service;
 import com.ipl.backend_ipl_auction.auction.dto.AuctionStateDto;
 import com.ipl.backend_ipl_auction.auction.dto.CreateRoomRequest;
 import com.ipl.backend_ipl_auction.auction.model.*;
+import com.ipl.backend_ipl_auction.auth.GoogleAccount;
 import com.ipl.backend_ipl_auction.persistence.entity.BidEntity;
 import com.ipl.backend_ipl_auction.persistence.entity.PlayerEntity;
 import com.ipl.backend_ipl_auction.persistence.entity.RoomEntity;
@@ -15,10 +16,13 @@ import com.ipl.backend_ipl_auction.persistence.repository.RoomRepository;
 import com.ipl.backend_ipl_auction.persistence.repository.RoomStateRepository;
 import com.ipl.backend_ipl_auction.persistence.repository.TeamPlayerRepository;
 import com.ipl.backend_ipl_auction.persistence.repository.TeamRepository;
+import jakarta.mail.internet.AddressException;
+import jakarta.mail.internet.InternetAddress;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataAccessException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
@@ -43,35 +47,56 @@ public class AuctionRoomService {
     private final BidRepository bids;
     private final TransactionTemplate transactions;
 
-    public record CreatedRoom(String roomId, String code) {}
+    public record CreatedRoom(String roomId) {}
 
-    public CreatedRoom createRoom(CreateRoomRequest request) {
+    public CreatedRoom createRoom(CreateRoomRequest request, GoogleAccount account) {
+        requireAccount(account);
+        if (request == null) throw new IllegalArgumentException("Enter room details.");
+        League league = request.getLeague();
+        if (league == null) throw new IllegalArgumentException("Choose IPL or WPL.");
         String roomId = UUID.randomUUID().toString().substring(0, 8);
         RoomEntity roomEntity = new RoomEntity();
         roomEntity.setRoomCode(roomId);
-        if (request != null && request.getAuctioneerName() != null) {
-            roomEntity.setAuctioneerName(cleanName(request.getAuctioneerName()));
+        roomEntity.setLeague(league);
+        roomEntity.setAuctioneerName(cleanName(request.getAuctioneerName()));
+        roomEntity.setAuctioneerGoogleSubject(account.subject());
+        roomEntity.setAuctioneerGoogleEmail(account.email());
+        roomEntity.setTradeSetupPending(true);
+        roomEntity.setMaxPlayersPerTeam(request.getMaxPlayersPerTeam() != null ? request.getMaxPlayersPerTeam() : league.maximum);
+        if (roomMaxPlayers(roomEntity) < 1) throw new IllegalArgumentException("Choose a positive squad size.");
+        int minimum = request.getMinPlayersPerTeam() != null
+                ? request.getMinPlayersPerTeam() : Math.min(league.minimum, roomMaxPlayers(roomEntity));
+        if (minimum < 1 || minimum > roomMaxPlayers(roomEntity)) {
+            throw new IllegalArgumentException("Choose a positive minimum no greater than the maximum.");
         }
-        String code = RejoinCode.issue();
-        roomEntity.setAuctioneerCodeHash(RejoinCode.hash(code));
-        roomEntity.setMaxPlayersPerTeam(request != null && request.getMaxPlayersPerTeam() != null ? request.getMaxPlayersPerTeam() : 25);
-        roomEntity.setBudgetCrPerTeam(request != null && request.getBudgetCrPerTeam() != null ? request.getBudgetCrPerTeam() : 120.0);
+        roomEntity.setMinPlayersPerTeam(minimum);
+        roomEntity.setAuctioneerEmail(contactEmail(request.getAuctioneerEmail(), account));
+        roomEntity.setBudgetCrPerTeam(request.getBudgetCrPerTeam() != null ? request.getBudgetCrPerTeam() : 120.0);
+        if (!Double.isFinite(roomEntity.getBudgetCrPerTeam()) || roomEntity.getBudgetCrPerTeam() <= 0) {
+            throw new IllegalArgumentException("Enter a positive purse per team.");
+        }
+        List<PlayerEntity> availablePlayers;
+        try {
+            availablePlayers = playerRepository.auctionPool(league);
+        } catch (DataAccessException e) {
+            log.warn("Cannot load the {} catalog", league, e);
+            throw new IllegalArgumentException("The " + league + " player catalog is unavailable. Please try again later.");
+        }
+        if (league == League.WPL && availablePlayers.isEmpty()) {
+            throw new IllegalArgumentException("No WPL players are available for this season.");
+        }
         roomRepository.save(roomEntity);
 
         AuctionRoomState state = new AuctionRoomState(roomId);
-        List<PlayerEntity> availablePlayers;
-        try {
-            availablePlayers = playerRepository.findByStatus(PlayerStatus.AVAILABLE);
-        } catch (Exception e) {
-            log.warn("Could not load available players (table may be empty or missing). Room will start with no players.", e);
-            availablePlayers = Collections.emptyList();
-        }
+        state.setLeague(league);
+        state.setMinPlayersPerTeam(roomEntity.getMinPlayersPerTeam());
+        state.setMaxPlayersPerTeam(roomMaxPlayers(roomEntity));
         availablePlayers.stream()
                 .map(this::toModel)
                 .forEach(state.getAvailablePlayers()::add);
         persistRoomState(state);
         rooms.put(roomId, state);
-        return new CreatedRoom(roomId, code);
+        return new CreatedRoom(roomId);
     }
 
     public Optional<AuctionRoomState> getRoom(String roomId) {
@@ -89,7 +114,10 @@ public class AuctionRoomService {
         try {
             return AuctionStateDto.builder()
                     .roomId(state.getRoomId())
+                    .league(state.getLeague())
                     .auctionStatus(state.getAuctionStatus())
+                    .minPlayersPerTeam(state.getMinPlayersPerTeam())
+                    .maxPlayersPerTeam(state.getMaxPlayersPerTeam())
                     .currentPlayer(state.getCurrentPlayer() == null ? null : copy(state.getCurrentPlayer()))
                     .currentBid(state.getCurrentBid())
                     .highestBidderTeamId(state.getHighestBidderTeamId())
@@ -117,7 +145,7 @@ public class AuctionRoomService {
         return snapshot;
     }
 
-    public record JoinResult(Long teamId, String issuedCode) {}
+    public record JoinResult(Long teamId) {}
 
     public static class SeatOccupiedException extends IllegalStateException {
         SeatOccupiedException(String seat) {
@@ -152,32 +180,95 @@ public class AuctionRoomService {
         }
     }
 
-    public JoinResult registerTeam(String roomId, String sessionId, String displayName, Role role, String code) {
+    private static String optionalEmail(String input) {
+        if (input == null || input.isBlank()) return null;
+        String value = input.strip();
+        if (value.length() <= 254 && input.indexOf('\r') < 0 && input.indexOf('\n') < 0) {
+            try {
+                var address = new InternetAddress(value, true);
+                address.validate();
+                if (!address.isGroup() && value.equals(address.getAddress())) return value;
+            } catch (AddressException ignored) {
+                // Never include a submitted address in a validation error.
+            }
+        }
+        throw new IllegalArgumentException("Enter one valid email address or leave it blank.");
+    }
+
+    public static class AuctionEndedException extends IllegalStateException {
+        AuctionEndedException() {
+            super("This auction has ended. Open room results to view squads and the leaderboard.");
+        }
+    }
+
+    private static String contactEmail(String input, GoogleAccount account) {
+        String contact = optionalEmail(input);
+        if (contact != null && !account.email().equalsIgnoreCase(contact)) {
+            throw new IllegalArgumentException("Use the signed-in email for leaderboard updates.");
+        }
+        return contact;
+    }
+
+    private static void requireAccount(GoogleAccount account) {
+        if (account == null) throw new IllegalArgumentException("Sign in with Google to enter the auction.");
+    }
+
+    private static void verifyOwner(String subject, GoogleAccount account) {
+        if (subject == null || !subject.equals(account.subject())) {
+            throw new IllegalArgumentException("This seat does not belong to your Google account.");
+        }
+    }
+
+    // Claims run under the room lock, so different rooms can share accounts independently.
+    private void checkIdentityAvailable(RoomEntity room, boolean host, Long ownTeam, GoogleAccount account) {
+        if (!host) checkOtherSeat(account, room.getAuctioneerGoogleSubject(),
+                room.getAuctioneerGoogleEmail(), room.getAuctioneerEmail());
+        for (var team : teamRepository.findByRoomId(room.getId())) {
+            if (!team.getId().equals(ownTeam)) {
+                checkOtherSeat(account, team.getGoogleSubject(), team.getGoogleEmail(), team.getLeaderboardEmail());
+            }
+        }
+    }
+
+    private static void checkOtherSeat(GoogleAccount account, String subject, String email, String contact) {
+        if (account.subject().equals(subject)
+                || account.email().equalsIgnoreCase(email) || account.email().equalsIgnoreCase(contact)) {
+            throw new IllegalArgumentException("This account or email already has a seat in this room.");
+        }
+    }
+
+    public JoinResult claimSeat(String roomId, String sessionId, String displayName, Role role,
+                                String email, boolean results, GoogleAccount account) {
+        requireAccount(account);
         AuctionRoomState state = requireRoom(roomId);
         if (role == null) throw new IllegalArgumentException("Choose a role.");
         String name = cleanName(displayName);
         state.getLock().lock();
         try {
+            if (state.getAuctionStatus() == AuctionStatus.ENDED) {
+                if (!results) throw new AuctionEndedException();
+            } else if (results) {
+                throw new IllegalStateException("Use the auction room until the auction ends.");
+            }
             RoomEntity room = roomRepository.findByRoomCode(state.getRoomId())
                     .orElseThrow(() -> new IllegalArgumentException("Room not found."));
             if (role == Role.AUCTIONEER) {
-                RejoinCode.verify(code, room.getAuctioneerCodeHash(),
-                        "Enter your private auctioneer code. For older rooms, ask the server administrator.");
+                verifyOwner(room.getAuctioneerGoogleSubject(), account);
                 checkVacant(state.getAuctioneerSessionId(), sessionId, "The auctioneer");
                 if (state.getTeamSessions().containsValue(sessionId)) {
                     throw new IllegalStateException("You already joined as a participant.");
                 }
-                if (room.getAuctioneerName() == null) {
-                    if (teamRepository.findByRoomAndNameIgnoreCase(room, name).isPresent()) {
-                        throw new IllegalArgumentException("A team already uses this name. Choose another auctioneer name.");
-                    }
-                    room.setAuctioneerName(name);
-                    roomRepository.save(room);
-                } else if (!name.equalsIgnoreCase(room.getAuctioneerName())) {
+                if (!name.equalsIgnoreCase(room.getAuctioneerName())) {
                     throw new IllegalArgumentException("Use the original auctioneer name for this room.");
                 }
+                if (!account.email().equals(room.getAuctioneerGoogleEmail())) {
+                    checkIdentityAvailable(room, true, null, account);
+                    room.setAuctioneerGoogleEmail(account.email());
+                    if (room.getAuctioneerEmail() != null) room.setAuctioneerEmail(account.email());
+                    roomRepository.save(room);
+                }
                 state.setAuctioneerSessionId(sessionId);
-                return new JoinResult(null, null);
+                return new JoinResult(null);
             }
 
             if (name.equalsIgnoreCase(room.getAuctioneerName())) {
@@ -188,28 +279,33 @@ public class AuctionRoomService {
             }
 
             // A returning owner doesn't take a new seat, even when every team is registered.
+            String contact = contactEmail(email, account);
             var existing = teamRepository.findByRoomAndNameIgnoreCase(room, name);
             TeamEntity saved;
-            String issued = null;
             if (existing.isPresent()) {
                 saved = existing.get();
-                RejoinCode.verify(code, saved.getRejoinCodeHash(),
-                        "This team already exists. Enter its private code or ask the auctioneer to reset it.");
+                verifyOwner(saved.getGoogleSubject(), account);
                 checkVacant(state.getTeamSessions().get(saved.getId()), sessionId, "This team");
-            } else {
-                if (code != null && !code.isBlank()) {
-                    throw new IllegalArgumentException("Check your room and team name before rejoining.");
+                if (!account.email().equals(saved.getGoogleEmail())
+                        || (contact != null && !contact.equals(saved.getLeaderboardEmail()))) {
+                    checkIdentityAvailable(room, false, saved.getId(), account);
+                    saved.setGoogleEmail(account.email());
+                    if (contact != null || saved.getLeaderboardEmail() != null) saved.setLeaderboardEmail(account.email());
+                    teamRepository.save(saved);
                 }
+            } else {
                 if (state.getTeams().size() >= MAX_PARTICIPANTS_PER_ROOM) {
-                    throw new IllegalStateException("Room full. Existing teams can rejoin with their original team name and code.");
+                    throw new IllegalStateException("Room full. Existing teams can rejoin with their original Google account.");
                 }
                 if (state.getAuctionStatus() != AuctionStatus.NOT_STARTED) {
                     throw new IllegalStateException("Registration closed when the auction started. Only the original teams can rejoin.");
                 }
-                issued = RejoinCode.issue();
+                checkIdentityAvailable(room, false, null, account);
                 TeamEntity entity = new TeamEntity();
                 entity.setName(name);
-                entity.setRejoinCodeHash(RejoinCode.hash(issued));
+                entity.setLeaderboardEmail(contact);
+                entity.setGoogleSubject(account.subject());
+                entity.setGoogleEmail(account.email());
                 entity.setPurseRemaining(roomBudgetCr(room));
                 entity.setRoom(room);
                 saved = teamRepository.save(entity);
@@ -222,34 +318,62 @@ public class AuctionRoomService {
                 state.getTeams().put(team.getId(), team);
             }
             state.getTeamSessions().put(saved.getId(), sessionId);
-            return new JoinResult(saved.getId(), issued);
-        } finally {
-            state.getLock().unlock();
-        }
-    }
-
-    public record CodeReset(String code, String revokedSession) {}
-
-    public CodeReset resetTeamCode(String roomId, String sessionId, Long teamId) {
-        AuctionRoomState state = requireRoom(roomId);
-        state.getLock().lock();
-        try {
-            ensureAuctioneer(state, sessionId);
-            if (!state.getTeams().containsKey(teamId)) {
-                throw new IllegalArgumentException("Team not found in this room.");
-            }
-            var entity = teamRepository.findById(teamId).orElseThrow();
-            String code = RejoinCode.issue();
-            entity.setRejoinCodeHash(RejoinCode.hash(code));
-            teamRepository.save(entity);
-            return new CodeReset(code, state.getTeamSessions().remove(teamId));
+            return new JoinResult(saved.getId());
         } finally {
             state.getLock().unlock();
         }
     }
 
     public void startAuction(String roomId, String sessionId) {
-        transition(roomId, sessionId, AuctionStatus.NOT_STARTED, AuctionStatus.RUNNING);
+        startAuction(roomId, sessionId, null);
+    }
+
+    public record SquadLimits(Integer minPlayersPerTeam, Integer maxPlayersPerTeam) {}
+
+    public void startAuction(String roomId, String sessionId, SquadLimits limits) {
+        var state = requireRoom(roomId);
+        state.getLock().lock();
+        try {
+            ensureAuctioneer(state, sessionId);
+            if (state.getAuctionStatus() != AuctionStatus.NOT_STARTED) {
+                throw new IllegalStateException("Auction has already started.");
+            }
+            if (state.getTeams().isEmpty()) {
+                throw new IllegalStateException("Wait for at least one team before locking registration.");
+            }
+            int min = limits == null || limits.minPlayersPerTeam() == null
+                    ? state.getMinPlayersPerTeam() : limits.minPlayersPerTeam();
+            int max = limits == null || limits.maxPlayersPerTeam() == null
+                    ? state.getMaxPlayersPerTeam() : limits.maxPlayersPerTeam();
+            if (min < 1 || min > max) {
+                throw new IllegalArgumentException("Choose a positive minimum no greater than the maximum.");
+            }
+            if ((long) min * state.getTeams().size() > state.getAvailablePlayers().size()) {
+                throw new IllegalArgumentException("Too few players. Lower the minimum or add more players.");
+            }
+            double cheapest = state.getAvailablePlayers().stream().mapToDouble(Player::getBasePriceCr)
+                    .sorted().limit(min).sum();
+            if (state.getTeams().values().stream().anyMatch(t -> t.getPurseRemaining() + 1e-8 < cheapest)) {
+                throw new IllegalArgumentException("The purse cannot cover the minimum squad size.");
+            }
+            state.setAuctionStatus(AuctionStatus.RUNNING);
+            try {
+                transactions.executeWithoutResult(tx -> {
+                    var room = roomRepository.findByRoomCode(state.getRoomId()).orElseThrow();
+                    room.setMinPlayersPerTeam(min);
+                    room.setMaxPlayersPerTeam(max);
+                    persistRoomState(state);
+                });
+            } catch (RuntimeException error) {
+                state.setAuctionStatus(AuctionStatus.NOT_STARTED);
+                throw error;
+            }
+            state.setMinPlayersPerTeam(min);
+            state.setMaxPlayersPerTeam(max);
+            state.getTeams().values().forEach(team -> team.setMaxPlayers(max));
+        } finally {
+            state.getLock().unlock();
+        }
     }
 
     public void pauseAuction(String roomId, String sessionId) {
@@ -272,8 +396,17 @@ public class AuctionRoomService {
             if (state.getAuctionStatus() != from) {
                 throw new IllegalStateException("Auction is " + state.getAuctionStatus() + ". Check the room status.");
             }
-            if (from == AuctionStatus.NOT_STARTED && state.getTeams().isEmpty()) {
-                throw new IllegalStateException("Wait for at least one team before locking registration.");
+            if (to == AuctionStatus.ENDED) {
+                if (state.getCurrentPlayer() != null) {
+                    throw new IllegalStateException("Finish the current player before ending the auction.");
+                }
+                var shortTeams = state.getTeams().values().stream()
+                        .filter(team -> team.getPlayers().size() < state.getMinPlayersPerTeam())
+                        .map(Team::getName).toList();
+                if (!shortTeams.isEmpty()) {
+                    throw new IllegalStateException("Minimum squad size is " + state.getMinPlayersPerTeam()
+                            + ". Still below minimum: " + String.join(", ", shortTeams));
+                }
             }
             state.setAuctionStatus(to);
             try {
@@ -359,6 +492,22 @@ public class AuctionRoomService {
             }
             if (bidAmount > team.getPurseRemaining()) {
                 return BidResult.rejected("Insufficient purse");
+            }
+
+            int min = state.getMinPlayersPerTeam();
+            int needed = state.getTeams().values().stream()
+                    .mapToInt(t -> Math.max(0, min - t.getPlayers().size() - (t == team ? 1 : 0))).sum();
+            if (needed > state.getAvailablePlayers().size() + state.getUnsoldPlayers().size()) {
+                return BidResult.rejected("Remaining players are needed for other teams to reach the minimum.");
+            }
+            int slots = min - team.getPlayers().size() - 1;
+            if (slots > 0) {
+                double reserve = java.util.stream.Stream.concat(state.getAvailablePlayers().stream(),
+                                state.getUnsoldPlayers().stream()).mapToDouble(Player::getBasePriceCr)
+                        .sorted().limit(slots).sum();
+                if (bidAmount + reserve > team.getPurseRemaining() + 1e-8) {
+                    return BidResult.rejected("Keep enough purse to reach the minimum squad size.");
+                }
             }
 
             double previous = state.getCurrentBid();
@@ -500,6 +649,8 @@ public class AuctionRoomService {
                 .role(e.getRole())
                 .country(e.getCountry())
                 .basePriceCr(e.getBasePriceCr())
+                .contractPriceCr(e.getContractPriceCr())
+                .season(e.getSeason())
                 .status(e.getStatus())
                 .setId(e.getSetId())
                 .setNumber(e.getSetNumber())
@@ -528,6 +679,10 @@ public class AuctionRoomService {
 
     /** Persist current in-memory room state to DB so it can be restored after restart. */
     void persistRoomState(AuctionRoomState state) {
+        persistRoomState(state, null);
+    }
+
+    void persistRoomState(AuctionRoomState state, String replacementId) {
         RoomEntity roomEntity = roomRepository.findByRoomCode(state.getRoomId()).orElseThrow();
         state.getLock().lock();
         try {
@@ -539,6 +694,15 @@ public class AuctionRoomService {
                     });
             if (!state.getPlayerOverrides().isEmpty() || entity.getPlayerOverrides() != null) {
                 entity.setPlayerOverrides(new HashMap<>(state.getPlayerOverrides()));
+            }
+            if (replacementId != null) {
+                // An ended room may have only a partial catalog in memory. Preserve other IDs
+                // in their original order so they can return if the catalog is repaired.
+                entity.setAvailablePlayerIdsJson(withoutId(entity.getAvailablePlayerIdsJson(), replacementId));
+                entity.setUnsoldPlayerIdsJson(withoutId(entity.getUnsoldPlayerIdsJson(), replacementId));
+                entity.setReauctionPlayerIds(withoutId(entity.getReauctionPlayerIds(), replacementId));
+                roomStateRepository.save(entity);
+                return;
             }
             entity.setAuctionStatus(state.getAuctionStatus().name());
             entity.setCurrentBid(state.getCurrentBid());
@@ -563,9 +727,20 @@ public class AuctionRoomService {
         if (stateEntity == null) return Optional.empty();
 
         AuctionRoomState state = new AuctionRoomState(roomId);
+        state.setLeague(roomEntity.getLeague());
         state.setAuctionStatus(AuctionStatus.valueOf(stateEntity.getAuctionStatus()));
-        state.setCurrentBid(stateEntity.getCurrentBid() != null ? stateEntity.getCurrentBid() : 0);
-        state.setHighestBidderTeamId(stateEntity.getHighestBidderTeamId());
+        state.setMaxPlayersPerTeam(roomMaxPlayers(roomEntity));
+        // Old auctions never agreed on a minimum. Only set one if they haven't started.
+        state.setMinPlayersPerTeam(roomEntity.getMinPlayersPerTeam() != null ? roomEntity.getMinPlayersPerTeam()
+                : state.getAuctionStatus() == AuctionStatus.NOT_STARTED ? Math.min(20, roomMaxPlayers(roomEntity)) : 0);
+        // Some legacy rooms ended with an unfinished lot. Only recorded purchases belong to a squad.
+        boolean ended = state.getAuctionStatus() == AuctionStatus.ENDED;
+        String current = null;
+        if (!ended) {
+            current = stateEntity.getCurrentPlayerId();
+            state.setCurrentBid(stateEntity.getCurrentBid() != null ? stateEntity.getCurrentBid() : 0);
+            state.setHighestBidderTeamId(stateEntity.getHighestBidderTeamId());
+        }
 
         List<String> availableIds = parseIdList(stateEntity.getAvailablePlayerIdsJson());
         List<String> unsoldIds = parseIdList(stateEntity.getUnsoldPlayerIdsJson());
@@ -574,9 +749,8 @@ public class AuctionRoomService {
         // Fetch the remaining catalog in one query and retain the stored ordering.
         Set<String> ids = new HashSet<>(availableIds);
         ids.addAll(unsoldIds);
-        String current = stateEntity.getCurrentPlayerId();
         if (current != null && !current.isBlank()) ids.add(current);
-        Map<String, Player> players = playerRepository.findAllById(ids).stream()
+        Map<String, Player> players = playerRepository.playersById(roomEntity.getLeague(), ids).stream()
                 .collect(Collectors.toMap(PlayerEntity::getId, this::toModel));
         if (stateEntity.getPlayerOverrides() != null) {
             state.getPlayerOverrides().putAll(stateEntity.getPlayerOverrides());
@@ -584,17 +758,25 @@ public class AuctionRoomService {
                 if (ids.contains(id)) players.put(id, copy(player));
             });
         }
+        // After the auction the remaining pool is only used for optional replacements.
+        // A retired catalog entry must not block access to the saved purchases below.
         if (!players.keySet().containsAll(ids)) {
-            throw new IllegalStateException("Room players are missing from the catalog. Ask the administrator to restore them.");
+            if (!ended) {
+                throw new IllegalStateException("Room players are missing from the catalog. Ask the administrator to restore them.");
+            }
+            log.warn("Ended room {} has {} unavailable replacement players", roomId,
+                    ids.stream().filter(id -> !players.containsKey(id)).count());
         }
         for (String id : availableIds) {
             Player player = players.get(id);
+            if (player == null) continue;
             player.setStatus(PlayerStatus.AVAILABLE);
             if (reauctionIds.contains(id)) player.setSetId("reauction");
             state.getAvailablePlayers().add(player);
         }
         for (String id : unsoldIds) {
             Player player = players.get(id);
+            if (player == null) continue;
             player.setStatus(PlayerStatus.UNSOLD);
             state.getUnsoldPlayers().add(player);
         }
@@ -623,12 +805,39 @@ public class AuctionRoomService {
             state.getTeams().put(team.getId(), team);
         }
 
+        var squad = state.getTeams().values().stream().flatMap(t -> t.getPlayers().stream()).toList();
+        if (!squad.isEmpty()) {
+            var prices = squadBasePrices(roomEntity.getLeague(), squad.stream().map(Player::getId).toList(), stateEntity,
+                    bids.findByRoomCodeOrderByIdAsc(roomId));
+            squad.forEach(p -> p.setBasePriceCr(prices.getOrDefault(p.getId(), 0.0)));
+        }
         return Optional.of(state);
+    }
+
+    /** The first accepted bid is required to equal the opening price. It survives catalog changes. */
+    public Map<String, Double> squadBasePrices(League league, Collection<String> ids, RoomStateEntity state, List<BidEntity> history) {
+        Map<String, Double> prices = new HashMap<>();
+        if (state != null && state.getPlayerOverrides() != null) {
+            state.getPlayerOverrides().forEach((id, player) -> prices.put(id, player.getBasePriceCr()));
+        }
+        for (var bid : history) prices.putIfAbsent(bid.getPlayerId(), bid.getAmountCr());
+
+        // Legacy purchases predate bid tracking. Resolve them in one catalog query.
+        var missing = ids.stream().filter(id -> !prices.containsKey(id)).toList();
+        if (!missing.isEmpty()) {
+            playerRepository.playersById(league, missing).forEach(p -> prices.put(p.getId(), p.getBasePriceCr()));
+        }
+        return prices;
     }
 
     private static List<String> parseIdList(String csv) {
         if (csv == null || csv.isBlank()) return List.of();
         return Arrays.stream(csv.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+    }
+
+    private static String withoutId(String csv, String id) {
+        if (csv == null) return null;
+        return parseIdList(csv).stream().filter(value -> !id.equals(value)).collect(Collectors.joining(","));
     }
 
     private Player playerFromTeamPlayer(TeamPlayerEntity tpe) {

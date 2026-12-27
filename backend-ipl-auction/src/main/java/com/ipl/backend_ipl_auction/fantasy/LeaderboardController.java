@@ -22,6 +22,7 @@ public class LeaderboardController {
     record Board(String roomId, UUID matchId, String matchName, String processedAt, boolean sample,
                  boolean provisional, List<LeaderboardService.Entry> leaderboard) {}
 
+    @CrossOrigin(origins = "*")
     @GetMapping("/api/rooms/{roomId}/leaderboard")
     public ResponseEntity<?> room(@PathVariable String roomId) {
         if (roomId.isBlank()) {

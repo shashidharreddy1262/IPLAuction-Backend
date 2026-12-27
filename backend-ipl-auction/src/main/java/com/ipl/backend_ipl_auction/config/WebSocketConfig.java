@@ -1,5 +1,9 @@
 package com.ipl.backend_ipl_auction.config;
 
+import com.ipl.backend_ipl_auction.auth.GoogleLogin;
+import org.springframework.web.socket.server.support.HttpSessionHandshakeInterceptor;
+import java.util.List;
+
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
@@ -28,7 +32,10 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.setPreserveReceiveOrder(true);
+        var login = new HttpSessionHandshakeInterceptor(List.of(GoogleLogin.ATTRIBUTE));
+        login.setCopyHttpSessionId(false);
         registry.addEndpoint("/ws")
+                .addInterceptors(login)
                 .setAllowedOriginPatterns("*")
                 .withSockJS();
     }
@@ -51,11 +58,16 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 var headers = message.getHeaders();
                 var type = SimpMessageHeaderAccessor.getMessageType(headers);
                 String destination = SimpMessageHeaderAccessor.getDestination(headers);
+                var attributes = SimpMessageHeaderAccessor.getSessionAttributes(headers);
+                if (type == SimpMessageType.MESSAGE && attributes != null
+                        && attributes.get(GoogleLogin.IN_USE) instanceof GoogleLogin login && !login.active()) {
+                    throw new IllegalStateException("Google session expired. Sign in again.");
+                }
                 if (type == SimpMessageType.MESSAGE && (destination == null || !destination.startsWith("/app/rooms/"))) {
                     return null;
                 }
                 if (type == SimpMessageType.SUBSCRIBE && (destination == null ||
-                        !(destination.matches("/user/queue/(joined|errors|reset|trades|picks|players)") ||
+                        !(destination.matches("/user/queue/(joined|errors|trades|picks|players)") ||
                           destination.matches("/topic/room/[a-zA-Z0-9_-]+/[a-z-]+")))) {
                     return null;
                 }

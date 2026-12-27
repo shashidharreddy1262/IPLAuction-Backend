@@ -25,6 +25,20 @@ public class LeaderboardService {
     private final WeeklyPickRepository picks;
 
     @Transactional(readOnly = true)
+    public Map<String, Set<String>> subscribers() {
+        Map<String, Set<String>> byRoom = new LinkedHashMap<>();
+        for (var subscription : rooms.findLeaderboardSubscriptions()) {
+            var addresses = byRoom.computeIfAbsent(subscription.getRoomCode(),
+                    ignored -> new TreeSet<>(String.CASE_INSENSITIVE_ORDER));
+            String host = subscription.getAuctioneerEmail();
+            String participant = subscription.getTeamEmail();
+            if (host != null && !host.isBlank()) addresses.add(host);
+            if (participant != null && !participant.isBlank()) addresses.add(participant);
+        }
+        return byRoom;
+    }
+
+    @Transactional(readOnly = true)
     public List<Entry> rank(MatchSyncScheduler.Report report, String roomCode, Map<String, String> mapping) {
         Map<String, Integer> scores = new HashMap<>();
         for (var player : report.players()) {

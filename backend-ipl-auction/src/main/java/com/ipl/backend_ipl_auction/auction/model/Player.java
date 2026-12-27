@@ -4,6 +4,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.extern.jackson.Jacksonized;
 
+import java.math.BigDecimal;
+
 @Data
 @Jacksonized
 @Builder(toBuilder = true)
@@ -13,6 +15,8 @@ public class Player {
     private String role;
     private String country;
     private double basePriceCr;
+    private BigDecimal contractPriceCr;
+    private Integer season;
     // Final sold price in Cr (used by frontend as soldPriceCr)
     private Double soldPriceCr;
     private PlayerStatus status;

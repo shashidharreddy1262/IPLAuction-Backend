@@ -34,6 +34,7 @@ public class PlayerManagementService {
                 return editPool(state, request);
             }
             if (state.getAuctionStatus() == AuctionStatus.ENDED && request.action() == Action.REPLACE) {
+                trades.settleDue(state);
                 return replaceSold(state, request);
             }
             throw new IllegalStateException("Edit sets before the auction or replace a squad player after it ends.");
@@ -47,7 +48,7 @@ public class PlayerManagementService {
         var action = request.action();
         var old = action == Action.ADD ? null : find(available, request.outgoingId());
         var next = action == Action.REMOVE ? null : validate(state, request.player(), action == Action.EDIT ? old : null);
-        updatePool(state, () -> {
+        updatePool(state, null, () -> {
             if (old != null) {
                 state.getPlayerOverrides().remove(old.getId());
                 available.remove(old);
@@ -79,7 +80,7 @@ public class PlayerManagementService {
         change.setOutgoingName(old.getName());
         change.setIncomingId(next.getId());
         change.setChangedAt(Instant.now());
-        updatePool(state, () -> {
+        updatePool(state, next.getId(), () -> {
             var purchase = purchases.findByTeamIdAndPlayerId(team.getId(), old.getId())
                     .orElseThrow(() -> new IllegalStateException("Ownership changed. Refresh the room."));
             purchase.setPlayerId(next.getId());
@@ -97,14 +98,14 @@ public class PlayerManagementService {
     }
 
     // Only the pool and overrides are staged under the room lock. Publish the squad after commit.
-    private void updatePool(AuctionRoomState state, Runnable edit) {
+    private void updatePool(AuctionRoomState state, String replacementId, Runnable edit) {
         var available = new ArrayList<>(state.getAvailablePlayers());
         var unsold = new ArrayList<>(state.getUnsoldPlayers());
         var overrides = new HashMap<>(state.getPlayerOverrides());
         try {
             transactions.executeWithoutResult(tx -> {
                 edit.run();
-                rooms.persistRoomState(state);
+                rooms.persistRoomState(state, replacementId);
             });
         } catch (RuntimeException error) {
             state.getAvailablePlayers().clear();
@@ -149,6 +150,8 @@ public class PlayerManagementService {
                 .filter(p -> p != editing && set.equals(p.getSetNumber()))
                 .map(Player::getSetContains).filter(Objects::nonNull).findFirst().orElse(clean(input.getSetContains()));
         return Player.builder().id(id).name(name).role(input.getRole().strip()).country(clean(input.getCountry()))
+                .contractPriceCr(editing == null ? null : editing.getContractPriceCr())
+                .season(editing == null ? null : editing.getSeason())
                 .basePriceCr(input.getBasePriceCr()).status(PlayerStatus.AVAILABLE).setNumber(set).setId("set" + set)
                 .setContains(label).franchise(clean(input.getFranchise())).capped(input.isCapped()).build();
     }

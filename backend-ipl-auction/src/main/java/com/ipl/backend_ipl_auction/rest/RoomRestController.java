@@ -1,13 +1,13 @@
 package com.ipl.backend_ipl_auction.rest;
 
 import com.ipl.backend_ipl_auction.auction.dto.AuctionStateDto;
-import com.ipl.backend_ipl_auction.auction.dto.CreateRoomRequest;
 import com.ipl.backend_ipl_auction.auction.dto.PlayerResultDto;
 import com.ipl.backend_ipl_auction.auction.dto.RoomResultsDto;
 import com.ipl.backend_ipl_auction.auction.dto.TeamResultDto.MissedPlayer;
 import com.ipl.backend_ipl_auction.auction.dto.TeamResultDto;
 import com.ipl.backend_ipl_auction.auction.service.AuctionRoomService;
 import com.ipl.backend_ipl_auction.auction.service.SquadHistory;
+import com.ipl.backend_ipl_auction.persistence.entity.BidEntity;
 import com.ipl.backend_ipl_auction.persistence.entity.RoomEntity;
 import com.ipl.backend_ipl_auction.persistence.entity.TeamPlayerEntity;
 import com.ipl.backend_ipl_auction.persistence.repository.BidRepository;
@@ -21,7 +21,6 @@ import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -29,7 +28,7 @@ import java.time.Instant;
 import java.util.*;
 
 @RestController
-@CrossOrigin(origins = "*", exposedHeaders = "X-Auctioneer-Code")
+@CrossOrigin(origins = "*")
 @RequestMapping("/api/rooms")
 @RequiredArgsConstructor
 public class RoomRestController {
@@ -41,10 +40,8 @@ public class RoomRestController {
     private final SquadHistory history;
 
     @PostMapping
-    public ResponseEntity<String> createRoom(@RequestBody(required = false) CreateRoomRequest request) {
-        var room = auctionRoomService.createRoom(request);
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .header("X-Auctioneer-Code", room.code()).body(room.roomId());
+    public ResponseEntity<String> createRoom() {
+        return ResponseEntity.status(401).body("Sign in with Google to create a room.");
     }
 
     /**
@@ -72,20 +69,18 @@ public class RoomRestController {
 
         double budget = room.getBudgetCrPerTeam() == null ? 120.0 : room.getBudgetCrPerTeam();
         var purchased = history.at(room, Instant.MIN);
-        Map<Long, Map<String, MissedPlayer>> missedByTeam = new HashMap<>();
-        for (var bid : bids.findByRoomCodeOrderByIdAsc(room.getRoomCode())) {
-            if (!purchased.get(bid.getTeamId()).contains(bid.getPlayerId())) {
-                var missed = new MissedPlayer(bid.getPlayerId(), bid.getPlayerName(), bid.getAmountCr());
-                missedByTeam.computeIfAbsent(bid.getTeamId(), key -> new LinkedHashMap<>())
-                        .merge(bid.getPlayerId(), missed, (a, b) -> a.highestBidCr() >= b.highestBidCr() ? a : b);
-            }
-        }
+        var state = roomStates.findByRoom_Id(room.getId()).orElse(null);
+        var accepted = bids.findByRoomCodeOrderByIdAsc(room.getRoomCode());
+        var squadIds = room.getTeams().stream().flatMap(team -> team.getPlayers().stream())
+                .map(TeamPlayerEntity::getPlayerId).toList();
+        var prices = auctionRoomService.squadBasePrices(room.getLeague(), squadIds, state, accepted);
+        var missedByTeam = missedBids(accepted, purchased);
         var teamResults = room.getTeams().stream()
                 .map(team -> {
-                    var missed = List.copyOf(missedByTeam.getOrDefault(team.getId(), Map.of()).values());
+                    var missed = missedByTeam.getOrDefault(team.getId(), List.of());
                     int bought = purchased.get(team.getId()).size();
                     var players = team.getPlayers().stream()
-                            .map(this::toPlayerResult)
+                            .map(player -> toPlayerResult(player, prices.get(player.getPlayerId())))
                             .toList();
                     return TeamResultDto.builder()
                             .id(team.getId())
@@ -103,19 +98,42 @@ public class RoomRestController {
 
         RoomResultsDto dto = RoomResultsDto.builder()
                 .roomId(roomId)
-                .auctionStatus(roomStates.findByRoom_Id(room.getId()).map(state -> state.getAuctionStatus()).orElse(null))
+                .league(room.getLeague())
+                .auctionStatus(state == null ? null : state.getAuctionStatus())
                 .teams(teamResults)
                 .build();
 
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(dto);
     }
 
-    private PlayerResultDto toPlayerResult(TeamPlayerEntity e) {
+    private Map<Long, List<MissedPlayer>> missedBids(List<BidEntity> accepted, Map<Long, Set<String>> purchased) {
+        // Keep each team's last (highest) accepted bid in order for each player.
+        Map<String, LinkedHashMap<Long, BidEntity>> byPlayer = new LinkedHashMap<>();
+        for (var bid : accepted) {
+            byPlayer.computeIfAbsent(bid.getPlayerId(), key -> new LinkedHashMap<>())
+                    .putLast(bid.getTeamId(), bid);
+        }
+        Map<Long, List<MissedPlayer>> result = new HashMap<>();
+        for (var bidders : byPlayer.values()) {
+            var last = bidders.lastEntry().getValue();
+            boolean sold = purchased.getOrDefault(last.getTeamId(), Set.of()).contains(last.getPlayerId());
+            if (sold) bidders.pollLastEntry();
+            for (var bid : bidders.values()) {
+                boolean runnerUp = sold && bid.getTeamId().equals(bidders.lastEntry().getKey());
+                var missed = new MissedPlayer(bid.getPlayerId(), bid.getPlayerName(), bid.getAmountCr(),
+                        sold ? last.getAmountCr() : null, runnerUp);
+                result.computeIfAbsent(bid.getTeamId(), key -> new ArrayList<>()).add(missed);
+            }
+        }
+        return result;
+    }
+
+    private PlayerResultDto toPlayerResult(TeamPlayerEntity e, Double basePriceCr) {
         return PlayerResultDto.builder()
                 .id(e.getPlayerId())
                 .name(e.getPlayerName())
                 .role(e.getPlayerRole())
-                .basePriceCr(null) // could be populated via PlayerRepository if needed
+                .basePriceCr(basePriceCr)
                 .soldPriceCr(e.getPrice())
                 .build();
     }

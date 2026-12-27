@@ -1,6 +1,7 @@
 package com.ipl.backend_ipl_auction.websocket;
 
 import com.ipl.backend_ipl_auction.auction.dto.*;
+import com.ipl.backend_ipl_auction.auth.GoogleLogin;
 import com.ipl.backend_ipl_auction.auction.model.AuctionRoomState;
 import com.ipl.backend_ipl_auction.auction.service.AuctionRoomService.BidResult;
 import com.ipl.backend_ipl_auction.auction.service.AuctionRoomService.SoldResult;
@@ -8,8 +9,9 @@ import com.ipl.backend_ipl_auction.auction.service.AuctionRoomService.UnsoldResu
 import com.ipl.backend_ipl_auction.auction.service.AuctionRoomService;
 import com.ipl.backend_ipl_auction.auction.service.PlayerManagementService;
 import com.ipl.backend_ipl_auction.auction.service.TradeService;
+import com.ipl.backend_ipl_auction.auction.service.TradeWindows;
 import com.ipl.backend_ipl_auction.fantasy.WeeklyPickService;
-import com.ipl.backend_ipl_auction.persistence.entity.TradeOfferEntity;
+import org.springframework.context.event.EventListener;
 import lombok.RequiredArgsConstructor;
 import org.springframework.messaging.handler.annotation.DestinationVariable;
 import org.springframework.messaging.handler.annotation.Header;
@@ -17,13 +19,10 @@ import org.springframework.messaging.handler.annotation.MessageExceptionHandler;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.simp.SimpAttributesContextHolder;
-import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
-import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.annotation.SendToUser;
 import org.springframework.stereotype.Controller;
 
-import java.util.List;
 import java.util.Map;
 
 @Controller
@@ -61,7 +60,7 @@ public class AuctionWebSocketController {
 
     @MessageMapping("/rooms/{roomId}/trades")
     @SendToUser(value = "/queue/trades", broadcast = false)
-    public List<TradeOfferEntity> trades(@DestinationVariable String roomId, @Header("simpSessionId") String sessionId) {
+    public TradeService.Board trades(@DestinationVariable String roomId, @Header("simpSessionId") String sessionId) {
         return trades.list(roomId, sessionId);
     }
 
@@ -69,15 +68,29 @@ public class AuctionWebSocketController {
     public void offer(@DestinationVariable String roomId, @Header("simpSessionId") String sessionId,
                       @Payload TradeService.Proposal proposal) {
         trades.propose(roomId, sessionId, proposal);
-        refreshTrades(roomId);
+    }
+
+    @MessageMapping("/rooms/{roomId}/schedule-trading")
+    public void scheduleTrading(@DestinationVariable String roomId, @Header("simpSessionId") String sessionId,
+                                @Payload TradeWindows.Schedule schedule) {
+        trades.scheduleTrading(roomId, sessionId, schedule);
+    }
+
+    @MessageMapping("/rooms/{roomId}/open-midseason")
+    public void openMidseason(@DestinationVariable String roomId, @Header("simpSessionId") String sessionId) {
+        trades.openMidseason(roomId, sessionId);
     }
 
     @MessageMapping("/rooms/{roomId}/trade-decision")
     public void decide(@DestinationVariable String roomId, @Header("simpSessionId") String sessionId,
                        @Payload TradeService.Decision decision) {
         trades.decide(roomId, sessionId, decision);
-        if (decision.action() == TradeService.Action.ACCEPT) broadcastState(roomId);
-        refreshTrades(roomId);
+    }
+
+    @EventListener
+    public void tradeChanged(TradeService.Changed event) {
+        if (event.squadsChanged()) broadcastState(event.room());
+        refreshTrades(event.room());
     }
 
     // Public signal only. Each connected participant retrieves their own private list.
@@ -96,35 +109,22 @@ public class AuctionWebSocketController {
         synchronized (session.getSessionMutex()) {
             session.registerDestructionCallback("auction:" + roomId,
                     () -> auctionRoomService.disconnect(roomId, sessionId));
-            result = auctionRoomService.registerTeam(roomId, sessionId, message.getDisplayName(),
-                    message.getRole(), message.getRejoinCode());
+            var login = session.getAttribute(GoogleLogin.ATTRIBUTE);
+            var account = GoogleLogin.require(login, message.getSessionKey());
+            result = auctionRoomService.claimSeat(roomId, sessionId, message.getDisplayName(), message.getRole(),
+                    message.getEmail(), message.isResults(), account);
+            session.setAttribute(GoogleLogin.IN_USE, login);
         }
         broadcastState(roomId);
         return result;
     }
 
-    public record ResetRequest(Long teamId) {}
-    public record ResetReply(Long teamId, String code) {}
-
-    @MessageMapping("/rooms/{roomId}/reset-team-code")
-    @SendToUser(value = "/queue/reset", broadcast = false)
-    public ResetReply reset(@DestinationVariable String roomId, @Header("simpSessionId") String sessionId,
-                            @Payload ResetRequest request) {
-        var reset = auctionRoomService.resetTeamCode(roomId, sessionId, request.teamId());
-        if (reset.revokedSession() != null) {
-            var headers = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
-            headers.setSessionId(reset.revokedSession());
-            headers.setLeaveMutable(true);
-            messagingTemplate.convertAndSendToUser(reset.revokedSession(), "/queue/errors",
-                    Map.of("code", "REVOKED", "message", "Your team code was reset. Ask the auctioneer for the replacement."),
-                    headers.getMessageHeaders());
-        }
-        return new ResetReply(request.teamId(), reset.code());
-    }
-
     @MessageExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
     @SendToUser(value = "/queue/errors", broadcast = false)
     public Map<String, String> rejected(RuntimeException error) {
+        if (error instanceof AuctionRoomService.AuctionEndedException) {
+            return Map.of("code", "ENDED", "message", error.getMessage());
+        }
         if (error instanceof AuctionRoomService.SeatOccupiedException) {
             return Map.of("code", "OCCUPIED", "message", error.getMessage());
         }

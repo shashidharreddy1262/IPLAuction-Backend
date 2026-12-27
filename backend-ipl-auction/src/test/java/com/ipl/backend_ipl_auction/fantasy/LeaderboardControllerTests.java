@@ -43,12 +43,17 @@ class LeaderboardControllerTests {
                 new LeaderboardService(rooms, states,
             new SquadHistory(mock(TradeOfferRepository.class), mock(ReplacementRepository.class)), mock(WeeklyPickRepository.class)), mapper)).build();
         String url = "/api/rooms/abcd/leaderboard";
-        mvc.perform(get(url)).andExpect(status().isServiceUnavailable());
+        mvc.perform(get(url).header("Origin", "https://auction.example"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Access-Control-Allow-Origin", "*"))
+                .andExpect(jsonPath("$.error").value("REPORT_NOT_READY"));
         new MatchSyncScheduler(settings, new FantasyRuleEngine(1, 2, 25), mapper, e -> {}).run();
         mvc.perform(get("/api/rooms/other/leaderboard")).andExpect(status().isNotFound());
         mvc.perform(get(url)).andExpect(status().isConflict());
         state.setAuctionStatus("ENDED");
-        mvc.perform(get(url)).andExpect(status().isOk())
+        mvc.perform(get(url).header("Origin", "https://auction.example")).andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "*"))
+                .andExpect(jsonPath("$.sample").value(true))
                 .andExpect(jsonPath("$.roomId").value("abcd"))
                 .andExpect(jsonPath("$.leaderboard.length()").value(1))
                 .andExpect(jsonPath("$.leaderboard[0].teamId").value(7))

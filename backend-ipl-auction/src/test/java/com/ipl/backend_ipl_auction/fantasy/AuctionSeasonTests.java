@@ -7,24 +7,34 @@ import com.ipl.backend_ipl_auction.auction.model.Role;
 import com.ipl.backend_ipl_auction.auction.service.*;
 import com.ipl.backend_ipl_auction.auction.service.PlayerManagementService.Change;
 import com.ipl.backend_ipl_auction.fantasy.WeeklyPickService.Selection;
+import com.ipl.backend_ipl_auction.persistence.entity.PlayerEntity;
+import com.ipl.backend_ipl_auction.persistence.entity.TeamPlayerEntity;
 import com.ipl.backend_ipl_auction.persistence.entity.TradeOfferEntity;
+import com.ipl.backend_ipl_auction.auction.model.PlayerStatus;
 import com.ipl.backend_ipl_auction.persistence.repository.*;
 import com.ipl.backend_ipl_auction.rest.RoomRestController;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static com.ipl.backend_ipl_auction.auction.RoomAccounts.*;
 import static com.ipl.backend_ipl_auction.auction.service.PlayerManagementService.Action.*;
 import static org.assertj.core.api.Assertions.*;
 
@@ -34,7 +44,18 @@ import static org.assertj.core.api.Assertions.*;
 @Import({AuctionRoomService.class, TradeService.class, SquadHistory.class, RoomRestController.class,
         LeaderboardService.class, PlayerManagementService.class, WeeklyPickService.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
+@Sql(scripts = "/db/ipl-2027-dummy-fixtures.sql",
+        executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class AuctionSeasonTests {
+    @TestConfiguration
+    static class TestSeason {
+        @Bean
+        TradeWindows tradeWindows(IplFixtureRepository fixtures, RoomRepository rooms) {
+            var clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
+            return new TradeWindows(fixtures, rooms, 2027, clock);
+        }
+    }
+
     @Autowired AuctionRoomService rooms;
     @Autowired TradeService trades;
     @Autowired RoomRestController results;
@@ -60,18 +81,18 @@ class AuctionSeasonTests {
 
     @BeforeEach
     void setUp() {
-        var created = rooms.createRoom(null);
+        var created = create(rooms, "Host");
         room = created.roomId();
-        rooms.registerTeam(room, "host", "Host", Role.AUCTIONEER, created.code());
-        bunty = rooms.registerTeam(room, "a", "Bunty", Role.PARTICIPANT, null).teamId();
-        shunis = rooms.registerTeam(room, "b", "Shunis", Role.PARTICIPANT, null).teamId();
+        join(rooms, room, "host", "Host", Role.AUCTIONEER);
+        bunty = join(rooms, room, "a", "Bunty", Role.PARTICIPANT).teamId();
+        shunis = join(rooms, room, "b", "Shunis", Role.PARTICIPANT).teamId();
         for (var p : List.of(player("v", "Virat"), player("r", "Rajat"), player("t", "Travis"), player("j", "Joe"))) {
             manager.change(room, "host", new Change(ADD, null, null, null, p));
         }
     }
 
     private void endAuction() {
-        rooms.startAuction(room, "host");
+        rooms.startAuction(room, "host", new AuctionRoomService.SquadLimits(1, 25));
         for (String id : List.of("v", "r", "t")) {
             rooms.selectNextPlayer(room, "host", id);
             assertThat(rooms.placeBid(room, "a", bunty, id, 1).accepted()).isTrue();
@@ -102,9 +123,9 @@ class AuctionSeasonTests {
             assertThat(p.getSetNumber()).isEqualTo(7);
             assertThat(p.getName()).isEqualTo("Kohli");
         });
-        assertThat(rooms.requireRoom(rooms.createRoom(null).roomId()).getAvailablePlayers())
+        assertThat(rooms.requireRoom(create(rooms, "Host").roomId()).getAvailablePlayers())
                 .extracting(Player::getId).doesNotContain("v", "s");
-        rooms.startAuction(room, "host");
+        rooms.startAuction(room, "host", new AuctionRoomService.SquadLimits(1, 25));
         assertThatThrownBy(() -> manager.change(room, "host", edit)).hasMessageContaining("before");
     }
 
@@ -118,7 +139,7 @@ class AuctionSeasonTests {
         for (int i = 0; i < 40; i++) {
             manager.change(room, "host", new Change(ADD, null, null, null, player("x" + i, "Player " + i)));
         }
-        rooms.startAuction(room, "host");
+        rooms.startAuction(room, "host", new AuctionRoomService.SquadLimits(1, 25));
         for (int i = 0; i < 40; i++) {
             String id = "x" + i;
             rooms.selectNextPlayer(room, "host", id);
@@ -133,6 +154,63 @@ class AuctionSeasonTests {
         assertThat(summary.getPlayersMissed()).isEqualTo(15);
         assertThat(summary.getMissedPlayers()).extracting(TeamResultDto.MissedPlayer::name)
                 .containsExactlyElementsOf(java.util.stream.IntStream.range(0, 15).mapToObj(i -> "Player " + i).toList());
+    }
+
+    @Test
+    void oldPurchasesWithoutBidHistoryUseCatalogBasePricesInResultsAndRestoredSquads() {
+        var legacy = new PlayerEntity();
+        legacy.setId("legacy-" + room);
+        legacy.setName("Legacy bowler");
+        legacy.setRole("Bowler");
+        legacy.setBasePriceCr(0.75);
+        legacy.setStatus(PlayerStatus.AVAILABLE);
+        catalog.save(legacy);
+        var purchase = new TeamPlayerEntity();
+        purchase.setPlayerId(legacy.getId());
+        purchase.setPlayerName(legacy.getName());
+        purchase.setPlayerRole(legacy.getRole());
+        purchase.setPrice(9.25);
+        purchase.setTeam(teams.findById(bunty).orElseThrow());
+        purchases.save(purchase);
+
+        var player = result().getPlayers().getFirst();
+        assertThat(player.getBasePriceCr()).isEqualTo(0.75);
+        assertThat(player.getSoldPriceCr()).isEqualTo(9.25);
+        assertThat(player.getRole()).isEqualTo("Bowler");
+        var restarted = new AuctionRoomService(catalog, roomRepository, states, teams, purchases, bids, transactions);
+        var restored = restarted.requireRoom(room).getTeams().get(bunty).getPlayers().getFirst();
+        assertThat(restored.getBasePriceCr()).isEqualTo(0.75);
+        assertThat(restored.getSoldPriceCr()).isEqualTo(9.25);
+    }
+
+    @Test
+    void onlyTheLastLosingBidderIsRunnerUpAndAllBiddersKeepTheirHighestPrice() {
+        var third = join(rooms, room, "c", "Third", Role.PARTICIPANT).teamId();
+        rooms.startAuction(room, "host", new AuctionRoomService.SquadLimits(1, 25));
+        rooms.selectNextPlayer(room, "host", "t");
+        assertThat(rooms.placeBid(room, "a", bunty, "t", 1).accepted()).isTrue();
+        assertThat(rooms.placeBid(room, "b", shunis, "t", 18).accepted()).isTrue();
+        assertThat(rooms.placeBid(room, "a", bunty, "t", 18.1).accepted()).isTrue();
+        assertThat(rooms.placeBid(room, "c", third, "t", 18.2).accepted()).isTrue();
+        rooms.markPlayerSold(room, "host");
+        for (String id : List.of("v", "r")) {
+            rooms.selectNextPlayer(room, "host", id);
+            boolean first = id.equals("v");
+            assertThat(rooms.placeBid(room, first ? "a" : "b", first ? bunty : shunis, id, 1).accepted()).isTrue();
+            rooms.markPlayerSold(room, "host");
+        }
+        rooms.endAuction(room, "host");
+        var all = results.getRoomResults(room).getBody().getTeams();
+        assertThat(result().getMissedPlayers()).containsExactly(
+                new TeamResultDto.MissedPlayer("t", "Travis", 18.1, 18.2, true));
+        assertThat(all.stream().filter(t -> t.getId().equals(shunis)).findFirst().orElseThrow().getMissedPlayers())
+                .containsExactly(new TeamResultDto.MissedPlayer("t", "Travis", 18, 18.2, false));
+        var winner = all.stream().filter(t -> t.getId().equals(third)).findFirst().orElseThrow();
+        assertThat(winner.getMissedPlayers()).isEmpty();
+        var sold = winner.getPlayers().getFirst();
+        assertThat(sold.getBasePriceCr()).isEqualTo(1);
+        assertThat(sold.getSoldPriceCr()).isEqualTo(18.2);
+        assertThat(sold.getRole()).isEqualTo("Batter");
     }
 
     @Test
@@ -154,19 +232,21 @@ class AuctionSeasonTests {
     @Test
     void tradedAndReplacedPlayersDoNotRewriteDistinctBidsOrOldMatchOwners() {
         endAuction();
-        var swap = trades.propose(room, "a", new TradeService.Proposal(shunis, "v", "t"));
+        var start = LocalDateTime.parse("2026-01-01T05:30");
+        trades.scheduleTrading(room, "host", new TradeWindows.Schedule(start, start.plusDays(1), null, null));
+        var swap = trades.propose(room, "a", new TradeService.Proposal(shunis, List.of("v"), List.of("t")));
         trades.decide(room, "b", new TradeService.Decision(swap, TradeService.Action.ACCEPT));
-        trades.propose(room, "b", new TradeService.Proposal(bunty, "v", "t"));
+        trades.propose(room, "b", new TradeService.Proposal(bunty, List.of("v"), List.of("t")));
         var replace = new Change(REPLACE, bunty, "t", "j", null);
         assertThatThrownBy(() -> manager.change(room, "a", replace)).hasMessageContaining("auctioneer");
         assertThatThrownBy(() -> manager.change(room, "host", new Change(REPLACE, bunty, "t", "v", null)))
                 .hasMessageContaining("unavailable");
         manager.change(room, "host", replace);
-        assertThat(trades.list(room, "a").getFirst().getStatus()).isEqualTo(TradeOfferEntity.Status.EXPIRED);
+        assertThat(trades.list(room, "a").offers().getFirst().status()).isEqualTo(TradeOfferEntity.Status.EXPIRED);
         assertThat(result().getPlayersBidFor()).isEqualTo(3);
         assertThat(result().getPlayersBought()).isEqualTo(2);
         assertThat(result().getPlayersMissed()).isOne();
-        assertThat(result().getMissedPlayers()).containsExactly(new TeamResultDto.MissedPlayer("t", "Travis", 3));
+        assertThat(result().getMissedPlayers()).containsExactly(new TeamResultDto.MissedPlayer("t", "Travis", 3, 4.0, true));
         assertThat(result().getPurseRemainingCr()).isEqualTo(118);
         assertThat(purchases.findByTeamIdAndPlayerId(bunty, "j").orElseThrow().getPrice()).isEqualTo(4);
         assertThat(points(Instant.EPOCH, 100)).isEqualTo(300);

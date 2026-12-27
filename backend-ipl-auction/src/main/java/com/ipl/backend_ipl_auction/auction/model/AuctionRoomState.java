@@ -10,6 +10,7 @@ import java.util.concurrent.locks.ReentrantLock;
 public class AuctionRoomState {
 
     private final String roomId;
+    private League league = League.IPL;
 
     private AuctionStatus auctionStatus = AuctionStatus.NOT_STARTED;
     /**
@@ -22,6 +23,8 @@ public class AuctionRoomState {
     // Only a connected session owns the seat. Disconnecting keeps the team and its squad.
     private final Map<Long, String> teamSessions = new HashMap<>();
 
+    private int minPlayersPerTeam;
+    private int maxPlayersPerTeam;
     private Player currentPlayer;
     private double currentBid;
     private Long highestBidderTeamId;

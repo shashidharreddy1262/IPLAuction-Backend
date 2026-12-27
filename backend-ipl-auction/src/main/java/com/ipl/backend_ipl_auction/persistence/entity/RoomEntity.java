@@ -1,5 +1,6 @@
 package com.ipl.backend_ipl_auction.persistence.entity;
 
+import com.ipl.backend_ipl_auction.auction.model.League;
 import jakarta.persistence.*;
 import lombok.Data;
 
@@ -16,18 +17,46 @@ public class RoomEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @com.fasterxml.jackson.annotation.JsonIgnore
-    @lombok.ToString.Exclude
-    @Column(name = "auctioneer_code_hash", length = 64)
-    private String auctioneerCodeHash;
-
     @Column(name = "auctioneer_name", length = 100)
     private String auctioneerName;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @lombok.ToString.Exclude
+    @Column(name = "auctioneer_email", length = 254)
+    private String auctioneerEmail;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @lombok.ToString.Exclude
+    @Column(name = "auctioneer_google_subject")
+    private String auctioneerGoogleSubject;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @lombok.ToString.Exclude
+    @Column(name = "auctioneer_google_email", length = 254)
+    private String auctioneerGoogleEmail;
 
     @Column(nullable = false, unique = true)
     private String roomCode;
 
+    @Enumerated(EnumType.STRING)
+    @Column(length = 8)
+    private League league = League.IPL;
+
+    // Rooms created before league selection use the original players table.
+    public League getLeague() {
+        return league == null ? League.IPL : league;
+    }
+
     private Instant createdAt = Instant.now();
+
+    private Integer minPlayersPerTeam;
+    private Instant midseasonOpenedAt;
+    // Null distinguishes older rooms that use the fixture calendar.
+    private Boolean tradeSetupPending;
+    private Instant tradeOpensAt;
+    private Instant tradeClosesAt;
+    private Instant secondTradeOpensAt;
+    private Instant secondTradeClosesAt;
 
     /** Max players per team for this room (default 25). */
     @Column(name = "max_players_per_team")

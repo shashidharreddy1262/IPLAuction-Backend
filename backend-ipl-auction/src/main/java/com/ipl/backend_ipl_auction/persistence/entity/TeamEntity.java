@@ -17,8 +17,18 @@ public class TeamEntity {
 
     @com.fasterxml.jackson.annotation.JsonIgnore
     @lombok.ToString.Exclude
-    @Column(name = "rejoin_code_hash", length = 64)
-    private String rejoinCodeHash;
+    @Column(name = "leaderboard_email", length = 254)
+    private String leaderboardEmail;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @lombok.ToString.Exclude
+    @Column(name = "google_subject")
+    private String googleSubject;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @lombok.ToString.Exclude
+    @Column(name = "google_email", length = 254)
+    private String googleEmail;
 
     @Column(nullable = false)
     private String name;

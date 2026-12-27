@@ -13,7 +13,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.util.HtmlUtils;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
+import java.security.MessageDigest;
+import java.util.Collection;
+import java.util.HexFormat;
+import java.util.Locale;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -44,60 +49,81 @@ public class LeaderboardEmail {
 
     @EventListener
     public void onReport(MatchSyncScheduler.Report report) {
-        if (!report.sample() && (!report.ended() || options.room().isBlank())) {
-            return;
-        }
+        if (!report.sample() && !report.ended()) return;
         try {
-            String room = options.room().isBlank() ? "demo" : options.room();
-            if (!room.matches("[A-Za-z0-9_-]+")) {
-                throw new IllegalArgumentException("Invalid room code");
+            if (report.sample()) {
+                // Local sample runs can repeat every 15 seconds. Only the configured tester receives them.
+                publish(report, options.room(), options.recipient().isBlank() ? List.of() : List.of(options.recipient()));
+                return;
             }
+            leaderboard.subscribers().forEach((room, addresses) -> {
+                if (options.room().isBlank() || options.room().equalsIgnoreCase(room)) {
+                    publish(report, room, addresses);
+                }
+            });
+        } catch (Exception failure) {
+            log.error("Could not load leaderboard recipients for {} ({})", report.matchId(), failure.getClass().getSimpleName());
+        }
+    }
+
+    private void publish(MatchSyncScheduler.Report report, String roomCode, Collection<String> recipients) {
+        try {
+            String room = roomCode.isBlank() ? "demo" : roomCode;
+            if (!room.matches("[A-Za-z0-9_-]+")) throw new IllegalArgumentException("Invalid room code");
             String stem = "leaderboard-" + room + "-" + report.matchId() + (report.sample() ? "-sample" : "");
-            Path sent = directory.resolve(stem + ".sent");
-            Path pending = directory.resolve(stem + ".pending");
-            if (Files.exists(sent) || Files.exists(pending)) {
-                return;
-            }
-            var entries = leaderboard.rank(report, options.room(),
-                    options.playerIds() == null ? Map.of() : options.playerIds());
-            if (entries.isEmpty()) {
-                return;
-            }
+            var entries = leaderboard.rank(report, roomCode, options.playerIds() == null ? Map.of() : options.playerIds());
+            if (entries.isEmpty()) return;
             String title = (report.sample() ? "[SAMPLE] " : "") + "IPL Fantasy | " + room + " | Match leaderboard";
             String html = render(title, report.name(), entries);
             Files.writeString(directory.resolve(stem + ".html"), html);
-            if (!options.enabled() || (report.sample() && !options.sendSample())) {
+            if (!options.enabled() || (report.sample() && !options.sendSample()) || recipients.isEmpty()) return;
+            if (smtp.getUsername() == null || smtp.getUsername().isBlank()
+                    || smtp.getPassword() == null || smtp.getPassword().isBlank()) {
+                log.warn("Leaderboard email needs SMTP credentials");
                 return;
             }
-            if (smtp.getUsername() == null || smtp.getUsername().isBlank() ||
-                    smtp.getPassword() == null || smtp.getPassword().isBlank() || options.recipient().isBlank()) {
-                log.warn("Leaderboard email needs SMTP credentials and a recipient");
-                return;
+            for (String recipient : recipients) {
+                try {
+                    String marker = stem;
+                    if (!report.sample()) {
+                        byte[] bytes = recipient.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
+                        marker += "-" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+                    }
+                    deliver(marker, recipient, title, html);
+                } catch (Exception failure) {
+                    log.error("Leaderboard delivery failed for {} ({}). Check SMTP and pending markers.",
+                            stem, failure.getClass().getSimpleName());
+                }
             }
-            var message = mail.createMimeMessage();
-            var helper = new MimeMessageHelper(message, "UTF-8");
-            helper.setFrom(new InternetAddress(smtp.getUsername(), true));
-            helper.setTo(new InternetAddress(options.recipient(), true));
-            helper.setSubject(title);
-            helper.setText(html, true);
-
-            // Claim before SMTP. If delivery is uncertain, require manual review before retrying.
-            try {
-                Files.createFile(pending);
-            } catch (FileAlreadyExistsException alreadyClaimed) {
-                return;
-            }
-            if (Files.exists(sent)) {
-                Files.deleteIfExists(pending);
-                return;
-            }
-            mail.send(message);
-            Files.move(pending, sent);
-            log.info("SMTP accepted leaderboard for {}", stem);
         } catch (Exception failure) {
-            log.error("Leaderboard failed for {} ({}). Check room, mappings, SMTP and pending markers.",
+            log.error("Leaderboard failed for {} ({}). Check room and mappings.",
                     report.matchId(), failure.getClass().getSimpleName());
         }
+    }
+
+    private void deliver(String marker, String recipient, String title, String html) throws Exception {
+        Path sent = directory.resolve(marker + ".sent");
+        Path pending = directory.resolve(marker + ".pending");
+        if (Files.exists(sent) || Files.exists(pending)) return;
+        var message = mail.createMimeMessage();
+        var helper = new MimeMessageHelper(message, "UTF-8");
+        helper.setFrom(new InternetAddress(smtp.getUsername(), true));
+        helper.setTo(new InternetAddress(recipient, true));
+        helper.setSubject(title);
+        helper.setText(html, true);
+        // Claim each delivery separately. Never expose other room members' addresses.
+        try {
+            Files.createFile(pending);
+        } catch (FileAlreadyExistsException alreadyClaimed) {
+            return;
+        }
+        if (Files.exists(sent)) {
+            Files.deleteIfExists(pending);
+            return;
+        }
+        mail.send(message);
+        Files.move(pending, sent);
+        log.info("SMTP accepted a match leaderboard");
     }
 
     static String render(String title, String match, List<LeaderboardService.Entry> entries) {

@@ -33,10 +33,10 @@ public class SquadHistory {
                 changes.add(new Change(offer.getDecidedAt(), () -> {
                     var sender = squads.get(offer.getSenderId());
                     var recipient = squads.get(offer.getRecipientId());
-                    sender.remove(offer.getRequestedPlayerId());
-                    sender.add(offer.getOfferedPlayerId());
-                    recipient.remove(offer.getOfferedPlayerId());
-                    recipient.add(offer.getRequestedPlayerId());
+                    sender.removeAll(offer.requested());
+                    sender.addAll(offer.offered());
+                    recipient.removeAll(offer.offered());
+                    recipient.addAll(offer.requested());
                 }));
             }
         }
