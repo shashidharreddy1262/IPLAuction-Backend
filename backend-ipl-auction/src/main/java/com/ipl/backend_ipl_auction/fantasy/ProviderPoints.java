@@ -26,7 +26,7 @@ record ProviderPoints(String id, String name, int localPoints, BigDecimal provid
             if (id.isBlank() || !total.path("points").isNumber() || (local != null && local.providerPoints() != null)) {
                 throw new IllegalArgumentException("Invalid points total");
             }
-            // A player may have contributed only through catches, which earn no points in our rules.
+            // The provider may credit a player absent from the scorecard.
             rows.put(id, new ProviderPoints(id, local == null ? total.path("name").asText() : local.name(),
                     local == null ? 0 : local.localPoints(), total.get("points").decimalValue()));
         }

@@ -1,5 +1,6 @@
 package com.ipl.backend_ipl_auction.fantasy;
 
+import com.ipl.backend_ipl_auction.auction.model.League;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ipl.backend_ipl_auction.auction.dto.TeamResultDto;
 import com.ipl.backend_ipl_auction.auction.model.Player;
@@ -8,6 +9,7 @@ import com.ipl.backend_ipl_auction.auction.service.*;
 import com.ipl.backend_ipl_auction.auction.service.PlayerManagementService.Change;
 import com.ipl.backend_ipl_auction.fantasy.WeeklyPickService.Selection;
 import com.ipl.backend_ipl_auction.persistence.entity.PlayerEntity;
+import com.ipl.backend_ipl_auction.persistence.entity.RoomWeek;
 import com.ipl.backend_ipl_auction.persistence.entity.TeamPlayerEntity;
 import com.ipl.backend_ipl_auction.persistence.entity.TradeOfferEntity;
 import com.ipl.backend_ipl_auction.auction.model.PlayerStatus;
@@ -41,6 +43,7 @@ import static org.assertj.core.api.Assertions.*;
 @DataJpaTest(showSql = false, properties = {
         "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect", "spring.jpa.hibernate.ddl-auto=create-drop"
 })
+@org.springframework.boot.context.properties.EnableConfigurationProperties(FantasyRuleEngine.class)
 @Import({AuctionRoomService.class, TradeService.class, SquadHistory.class, RoomRestController.class,
         LeaderboardService.class, PlayerManagementService.class, WeeklyPickService.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -50,9 +53,16 @@ class AuctionSeasonTests {
     @TestConfiguration
     static class TestSeason {
         @Bean
-        TradeWindows tradeWindows(IplFixtureRepository fixtures, RoomRepository rooms) {
+        RoomSchedule calendar(RoomRepository rooms, IplFixtureRepository fixtures, BoosterPlayRepository boosters,
+                              WeeklyPickRepository picks) {
+            return new RoomSchedule(rooms, fixtures, boosters, picks, 2027,
+                    Clock.fixed(Instant.parse("2027-03-29T14:01:00Z"), ZoneOffset.UTC));
+        }
+
+        @Bean
+        TradeWindows tradeWindows(IplFixtureRepository fixtures, RoomRepository rooms, TradeWindowNoticeRepository notices) {
             var clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
-            return new TradeWindows(fixtures, rooms, 2027, clock);
+            return new TradeWindows(fixtures, rooms, notices, 2027, clock);
         }
     }
 
@@ -62,6 +72,7 @@ class AuctionSeasonTests {
     @Autowired PlayerManagementService manager;
     @Autowired LeaderboardService leaderboard;
     @Autowired WeeklyPickService picks;
+    @Autowired RoomSchedule calendar;
     @Autowired PlayerRepository catalog;
     @Autowired RoomRepository roomRepository;
     @Autowired RoomStateRepository states;
@@ -69,6 +80,7 @@ class AuctionSeasonTests {
     @Autowired TeamPlayerRepository purchases;
     @Autowired BidRepository bids;
     @Autowired WeeklyPickRepository selections;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired TransactionTemplate transactions;
 
     private String room;
@@ -214,6 +226,22 @@ class AuctionSeasonTests {
     }
 
     @Test
+    void replacementOutsideTheCatalogSurvivesReloadWithFranchiseAndPrice() {
+        endAuction();
+        var incoming = player("", "Blessing Muzarabani").toBuilder().role("Bowler")
+                .country("Zimbabwe").franchise("RCB").build();
+        manager.change(room, "host", new Change(REPLACE, bunty, "v", null, incoming));
+        var restarted = new AuctionRoomService(catalog, roomRepository, states, teams, purchases, bids, transactions);
+        assertThat(restarted.requireRoom(room).getTeams().get(bunty).getPlayers())
+                .filteredOn(p -> p.getName().equals("Blessing Muzarabani")).singleElement().satisfies(p -> {
+                    assertThat(p.getId()).isNotBlank();
+                    assertThat(p.getFranchise()).isEqualTo("RCB");
+                    assertThat(p.getCountry()).isEqualTo("Zimbabwe");
+                    assertThat(p.getSoldPriceCr()).isEqualTo(1.0);
+                });
+    }
+
+    @Test
     void aNewInjuryReplacementKeepsTheWinningBidAndDoesNotInheritCaptaincy() {
         endAuction();
         var week = picks.schedule(room, "a", null).currentWeek();
@@ -227,6 +255,11 @@ class AuctionSeasonTests {
                 .hasMessageContaining("own squad");
         picks.schedule(room, "a", new Selection(week, "j2", "r"));
         assertThat(picks.schedule(room, "a", null).selections()).containsExactly(new Selection(week, "j2", "r"));
+        var history = picks.schedule(room, "a", null).history();
+        assertThat(history).hasSize(1);
+        assertThat(history.getFirst().picks()).extracting(WeeklyPickService.PickChange::captain)
+                .containsExactly("Ajay", "Virat");
+        assertThat(picks.schedule(room, "b", null).history()).isEmpty();
     }
 
     @Test
@@ -236,12 +269,18 @@ class AuctionSeasonTests {
         trades.scheduleTrading(room, "host", new TradeWindows.Schedule(start, start.plusDays(1), null, null));
         var swap = trades.propose(room, "a", new TradeService.Proposal(shunis, List.of("v"), List.of("t")));
         trades.decide(room, "b", new TradeService.Decision(swap, TradeService.Action.ACCEPT));
+        assertThat(result().getPlayers()).filteredOn(p -> p.getOriginalTeamId() != null)
+                .singleElement().satisfies(player -> {
+                    assertThat(player.getId()).isEqualTo("t");
+                    assertThat(player.getOriginalTeamId()).isEqualTo(shunis);
+                });
         trades.propose(room, "b", new TradeService.Proposal(bunty, List.of("v"), List.of("t")));
         var replace = new Change(REPLACE, bunty, "t", "j", null);
         assertThatThrownBy(() -> manager.change(room, "a", replace)).hasMessageContaining("auctioneer");
         assertThatThrownBy(() -> manager.change(room, "host", new Change(REPLACE, bunty, "t", "v", null)))
                 .hasMessageContaining("unavailable");
         manager.change(room, "host", replace);
+        assertThat(result().getPlayers()).allMatch(player -> player.getOriginalTeamId() == null);
         assertThat(trades.list(room, "a").offers().getFirst().status()).isEqualTo(TradeOfferEntity.Status.EXPIRED);
         assertThat(result().getPlayersBidFor()).isEqualTo(3);
         assertThat(result().getPlayersBought()).isEqualTo(2);
@@ -257,7 +296,7 @@ class AuctionSeasonTests {
         var scores = List.of(new FantasyRuleEngine.PlayerScore("external", "Virat", 200, 0, 0, 0, 200),
                 new FantasyRuleEngine.PlayerScore("r", "Rajat", rajat, 0, 0, 0, rajat),
                 new FantasyRuleEngine.PlayerScore("j", "Joe", 10, 0, 0, 0, 10));
-        var report = new MatchSyncScheduler.Report(UUID.randomUUID(), "Match", false, true, scores, kickoff);
+        var report = new MatchSyncScheduler.Report(UUID.randomUUID(), "Match", false, true, scores, kickoff, League.IPL);
         return leaderboard.rank(report, room, Map.of("external", "v")).stream()
                 .filter(entry -> entry.teamId().equals(bunty)).findFirst().orElseThrow().points();
     }
@@ -286,6 +325,181 @@ class AuctionSeasonTests {
         assertThat(points(first.plusSeconds(2), 101)).isEqualTo(551.5);
         assertThat(points(first.plusSeconds(4), 100)).isEqualTo(500);
         assertThat(points(first.plusSeconds(7 * 86400), 100)).isEqualTo(300);
+    }
+
+    @Test
+    void matchBoostersStackOnlyAtTheChosenKickoffAndCannotBeReusedOrMoved() {
+        manager.change(room, "host", new Change(EDIT, null, "v", null,
+                player("v", "Virat").toBuilder().country("India").build()));
+        manager.change(room, "host", new Change(EDIT, null, "r", null,
+                player("r", "Overseas player").toBuilder().country("Australia").build()));
+        endAuction();
+        var monday = LocalDate.parse("2027-03-29");
+        var kickoff = Instant.parse("2027-03-30T14:00:00Z");
+        var first = monday.toString();
+        var next = monday.plusWeeks(1).toString();
+        var last = monday.plusWeeks(2).toString();
+        var selection = new Selection(first, "v", "r", Booster.DOUBLE_POWER, 3);
+        assertThatThrownBy(() -> picks.schedule(room, "a", new Selection(first, "v", "r", Booster.DOUBLE_POWER, null)))
+                .hasMessageContaining("one match");
+        assertThatThrownBy(() -> picks.schedule(room, "a", new Selection(first, "v", "r", Booster.DOUBLE_POWER, 2)))
+                .hasMessageContaining("already started");
+        assertThatThrownBy(() -> picks.schedule(room, "a", new Selection(next, "v", "r", Booster.DOUBLE_POWER, 3)))
+                .hasMessageContaining("selected week");
+        assertThatThrownBy(() -> picks.schedule(room, "a", new Selection(first, "v", "r", Booster.DOUBLE_POWER, 999)))
+                .hasMessageContaining("schedule");
+        assertThat(picks.schedule(room, "a", null).selections()).isEmpty();
+        picks.schedule(room, "a", selection);
+        picks.schedule(room, "a", selection);
+        assertThat(points(kickoff, 100)).isEqualTo(1100);
+        assertThat(points(kickoff.plusSeconds(86400), 100)).isEqualTo(550);
+        assertThat(points(kickoff.plusSeconds(7 * 86400), 100)).isEqualTo(300);
+        assertThatThrownBy(() -> picks.schedule(room, "a", new Selection(next, "v", "r", Booster.DOUBLE_POWER, 12)))
+                .hasMessageContaining("already assigned");
+        assertThatThrownBy(() -> picks.schedule(room, "a", new Selection(first, "r", "v", Booster.DOUBLE_POWER, 4)))
+                .hasMessageContaining("already assigned");
+        assertThatThrownBy(() -> picks.schedule(room, "a", new Selection(first, "r", "v", Booster.INDIAN_WARRIOR, 4)))
+                .hasMessageContaining("one special");
+        assertThat(points(kickoff, 100)).isEqualTo(1100);
+        picks.schedule(room, "a", new Selection(next, "v", "r", Booster.INDIAN_WARRIOR, 12));
+        assertThat(points(kickoff.plusSeconds(7 * 86400), 100)).isEqualTo(950);
+        picks.schedule(room, "a", new Selection(last, null, null, Booster.OVERSEAS_STARS, 21));
+        var history = picks.schedule(room, "a", null).history();
+        assertThat(history).extracting(WeeklyPickService.WeekHistory::weekStart).containsExactly(last, next, first);
+        assertThat(history.getFirst().picks()).isEmpty();
+        assertThat(history.getFirst().booster()).isEqualTo(Booster.OVERSEAS_STARS);
+        assertThat(history.getFirst().matchNumber()).isEqualTo(21);
+        assertThat(history.getFirst().matchStartsAt()).isEqualTo("2027-04-13T14:00:00Z");
+        assertThat(history.getFirst().lockedAt()).isNotNull();
+        assertThat(points(kickoff.plusSeconds(14 * 86400), 100)).isEqualTo(400);
+        picks.schedule(room, "a", new Selection(last, "v", "r"));
+        assertThat(points(kickoff.plusSeconds(14 * 86400), 100)).isEqualTo(700);
+        assertThat(picks.schedule(room, "a", null).boosterWeeks()).hasSize(3);
+        assertThat(picks.schedule(room, "b", null).boosterWeeks()).isEmpty();
+        picks.schedule(room, "b", new Selection(first, null, null, Booster.DOUBLE_POWER, 3));
+        assertThat(Booster.OVERSEAS_STARS.appliesTo(null)).isFalse();
+    }
+
+    @Test
+    void customWeeksKeepStartedMatchesAndMoveFuturePicksAndBoostersTogether() {
+        endAuction();
+        picks.schedule(room, "a", new Selection("2027-04-05", "v", "r", Booster.DOUBLE_POWER, 12));
+        var weeks = List.of(
+                new RoomWeek(LocalDate.parse("2027-03-22"), LocalDate.parse("2027-03-28"), false),
+                new RoomWeek(LocalDate.parse("2027-03-29"), LocalDate.parse("2027-04-02"), false),
+                new RoomWeek(LocalDate.parse("2027-04-03"), LocalDate.parse("2027-04-09"), false),
+                new RoomWeek(LocalDate.parse("2027-04-10"), LocalDate.parse("2027-05-15"), false),
+                new RoomWeek(LocalDate.parse("2027-05-16"), LocalDate.parse("2027-05-24"), false),
+                new RoomWeek(LocalDate.parse("2027-05-26"), LocalDate.parse("2027-05-31"), true));
+        assertThatThrownBy(() -> calendar.saveWeeks(room, "bunty", weeks)).isInstanceOf(SecurityException.class);
+        calendar.saveWeeks(room, "host", weeks);
+        var saved = calendar.read(room);
+        assertThat(saved.weeks()).containsExactlyElementsOf(weeks);
+        assertThat(saved.matches().getLast().weekStart()).isEqualTo(LocalDate.parse("2027-05-26"));
+        var schedule = picks.schedule(room, "a", null);
+        assertThat(schedule.selections()).containsExactly(new Selection("2027-04-03", "v", "r"));
+        assertThat(schedule.boosterWeeks()).containsEntry(Booster.DOUBLE_POWER, "2027-04-03");
+        assertThatThrownBy(() -> picks.schedule(room, "a", new Selection("2027-04-05", "r", "v")))
+                .hasMessageContaining("schedule");
+        assertThat(points(Instant.parse("2027-04-04T10:00:00Z"), 100)).isEqualTo(550);
+        picks.schedule(room, "a", new Selection("2027-05-16", "v", "r"));
+        assertThat(points(Instant.parse("2027-05-24T14:00:00Z"), 100)).isEqualTo(550);
+        assertThat(points(Instant.parse("2027-05-26T14:00:00Z"), 100)).isEqualTo(300);
+        picks.schedule(room, "a", new Selection("2027-05-26", "r", "v"));
+        assertThat(points(Instant.parse("2027-05-31T14:00:00Z"), 100)).isEqualTo(500);
+    }
+
+    @Test
+    void invalidWeeksDoNotChangeTheCalendarOrMoveLockedCards() {
+        endAuction();
+        picks.schedule(room, "a", new Selection("2027-04-05", null, null, Booster.DOUBLE_POWER, 12));
+        picks.schedule(room, "a", new Selection("2027-04-12", null, null, Booster.INDIAN_WARRIOR, 21));
+        var first = new RoomWeek(LocalDate.parse("2027-03-22"), LocalDate.parse("2027-03-28"), false);
+        var second = new RoomWeek(LocalDate.parse("2027-03-29"), LocalDate.parse("2027-04-04"), false);
+        var merged = new RoomWeek(LocalDate.parse("2027-04-05"), LocalDate.parse("2027-05-24"), false);
+        var playoffs = new RoomWeek(LocalDate.parse("2027-05-26"), LocalDate.parse("2027-05-31"), true);
+        assertThatThrownBy(() -> calendar.saveWeeks(room, "host", List.of(first, first, playoffs)))
+                .hasMessageContaining("overlapping");
+        assertThatThrownBy(() -> calendar.saveWeeks(room, "host", List.of(first, second, merged)))
+                .hasMessageContaining("playoff");
+        assertThatThrownBy(() -> calendar.saveWeeks(room, "host", List.of(first, second, merged, playoffs)))
+                .hasMessageContaining("two of a team's boosters");
+        assertThat(calendar.read(room).weeks()).isEmpty();
+        assertThat(picks.schedule(room, "a", null).boosterWeeks()).containsEntry(Booster.INDIAN_WARRIOR, "2027-04-12");
+    }
+
+    @Test
+    void auctioneerEditsAreRoomScopedAndLockedCardsFollowTheRescheduledMatch() {
+        endAuction();
+        var other = create(rooms, "Other").roomId();
+        var added = new RoomSchedule.Edit(null, "Final", "RCB", "MI",
+                LocalDateTime.parse("2027-06-01T19:30"), "Mumbai");
+        assertThatThrownBy(() -> calendar.save(room, "bunty", added)).isInstanceOf(SecurityException.class);
+        var result = calendar.save(room, "host", added);
+        assertThat(result.matches()).hasSize(75);
+        assertThat(result.matches().getLast().matchNumber()).isEqualTo(75);
+        assertThat(calendar.read(other).matches()).hasSize(74);
+        assertThatThrownBy(() -> calendar.save(room, "host", added)).hasMessageContaining("Another match");
+        assertThatThrownBy(() -> calendar.save(room, "host", new RoomSchedule.Edit(2, "League", "MI", "CSK",
+                added.startsAtIst().plusDays(1), "Chennai"))).hasMessageContaining("after kickoff");
+        picks.schedule(room, "a", new Selection("2027-03-29", "v", "r", Booster.DOUBLE_POWER, 8));
+        assertThat(points(Instant.parse("2027-04-04T10:00:00Z"), 100)).isEqualTo(1100);
+        assertThat(points(Instant.parse("2027-04-04T14:00:00Z"), 100)).isEqualTo(550);
+        calendar.save(room, "host", new RoomSchedule.Edit(8, "League", "MI", "CSK",
+                LocalDateTime.parse("2027-04-06T15:30"), "Chennai"));
+        assertThat(calendar.read(room).matches()).anyMatch(m -> m.matchNumber() == 8 && m.teamTwo().equals("CSK"));
+        assertThat(calendar.read(other).matches()).anyMatch(m -> m.matchNumber() == 8 && m.teamTwo().equals("MI"));
+        assertThat(points(Instant.parse("2027-04-04T10:00:00Z"), 100)).isEqualTo(550);
+        assertThat(points(Instant.parse("2027-04-06T10:00:00Z"), 100)).isEqualTo(600);
+        var saved = picks.schedule(room, "a", null);
+        assertThat(saved.boosterWeeks()).containsEntry(Booster.DOUBLE_POWER, "2027-04-05");
+        assertThat(saved.boosterMatches()).containsEntry(Booster.DOUBLE_POWER, 8);
+    }
+
+    @Test
+    void legacyWeeklyCardNeedsAnExplicitMatchAndKeepsTheExistingCardRow() {
+        endAuction();
+        jdbc.update("insert into booster_plays(team_id, week_start, card, effective_at) values (?, ?, ?, ?)",
+                bunty, LocalDate.parse("2027-03-29"), "DOUBLE_POWER", LocalDateTime.parse("2027-03-29T10:00"));
+        var before = picks.schedule(room, "a", null);
+        assertThat(before.boosterWeeks()).containsEntry(Booster.DOUBLE_POWER, "2027-03-29");
+        assertThat(before.boosterMatches()).isEmpty();
+        var kickoff = Instant.parse("2027-03-30T14:00:00Z");
+        assertThat(points(kickoff, 100)).isEqualTo(300);
+        picks.schedule(room, "a", new Selection("2027-03-29", null, null, Booster.DOUBLE_POWER, 3));
+        assertThat(points(kickoff, 100)).isEqualTo(600);
+        assertThat(points(kickoff.plusSeconds(86400), 100)).isEqualTo(300);
+    }
+
+    @Test
+    void seasonRanksTeamsUsingTheSumOfPlayerBonusesAtEachMatch() {
+        endAuction();
+        picks.schedule(room, "a", new Selection("2027-03-29", "v", "r", Booster.DOUBLE_POWER, 3));
+        var stats = List.of(new FantasyRuleEngine.PlayerScore("v", "Virat", 30, 5, 0, 0, 40),
+                new FantasyRuleEngine.PlayerScore("r", "Rajat", 11, 0, 0, 0, 11));
+        var first = new MatchSyncScheduler.Report(UUID.randomUUID(), "First", false, true, stats,
+                Instant.parse("2027-03-30T14:00:00Z"), League.IPL);
+        var second = new MatchSyncScheduler.Report(UUID.randomUUID(), "Second", false, true, stats,
+                Instant.parse("2027-03-31T14:00:00Z"), League.IPL);
+        var later = new MatchSyncScheduler.Report(UUID.randomUUID(), "Next week", false, true, stats,
+                Instant.parse("2027-04-06T14:00:00Z"), League.IPL);
+        var other = new MatchSyncScheduler.Report(UUID.randomUUID(), "Other league", false, true, stats,
+                first.kickoff(), League.WPL);
+        var leader = leaderboard.season(List.of(later, second, other, first), room, Map.of()).getFirst();
+        assertThat(leader.teamId()).isEqualTo(bunty);
+        assertThat(leader.points()).isEqualTo(340.5);
+        assertThat(leader.weeks()).extracting(LeaderboardService.Week::points).containsExactly(289.5, 51.0);
+        var matches = leader.weeks().getFirst().matches();
+        assertThat(matches).extracting(LeaderboardService.Match::points).containsExactly(193.0, 96.5);
+        var captain = matches.getFirst().players().getFirst();
+        assertThat(captain.basePoints()).isEqualTo(40);
+        assertThat(captain.captainBonus()).isEqualTo(40);
+        assertThat(captain.boosterBonus()).isEqualTo(80);
+        assertThat(captain.auctionPriceCr()).isEqualTo(1.0);
+        var vice = matches.getFirst().players().getLast();
+        assertThat(vice.viceCaptainBonus()).isEqualTo(5.5);
+        assertThat(vice.boosterBonus()).isEqualTo(16.5);
+        assertThat(vice.points()).isEqualTo(33);
     }
 
     @Test

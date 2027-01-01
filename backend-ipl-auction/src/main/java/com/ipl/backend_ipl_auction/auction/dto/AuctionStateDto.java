@@ -15,6 +15,7 @@ public class AuctionStateDto {
     private String roomId;
     private League league;
     private AuctionStatus auctionStatus;
+    private Integer participantCount;
     private int minPlayersPerTeam;
     private int maxPlayersPerTeam;
     private Player currentPlayer;

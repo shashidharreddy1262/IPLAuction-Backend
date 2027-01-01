@@ -78,7 +78,7 @@ public class TradeService {
     public void openMidseason(String room, String session) {
         withSeat(room, session, seat -> {
             rooms.ensureAuctioneer(seat.state(), session);
-            windows.confirmFinish(seat.room(), seat.now());
+            transactions.executeWithoutResult(tx -> windows.confirmFinish(seat.room(), seat.now()));
             events.publishEvent(new Changed(seat.room(), false));
             return null;
         });

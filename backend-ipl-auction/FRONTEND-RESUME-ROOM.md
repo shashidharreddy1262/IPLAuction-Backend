@@ -11,22 +11,26 @@ Deploy the backend and React client together. Use HTTPS in deployment. Keep each
 
 ## Enter and return to a room
 
-1. Choose **Enter the auction room** on the home page. You can explore **Create room** and **Join room** on `/auction` before signing in with Google. Sign in to submit. You can host or play in many rooms. Each room allows one seat per account and email, including the auctioneer.
-2. In **Create room**, enter your auctioneer name. Use the plus and minus buttons or type the squad limits (defaults 20–25) and purse (default ₹120 Cr). Share the room ID or link.
-3. Participants choose **Join room** and enter a team name and room ID. A shared link fills in the room ID. Email updates are optional for either role.
-4. **Start the auction** locks the roster. Verify all teams are present first. The room needs enough players for all teams to reach the minimum. No new teams can register once the auction starts.
+1. Choose a league under **Available leagues**, then **Enter the auction room**. You can explore **Create room** and **Join room** on `/auction` before signing in with Google. Sign in to submit. You can host or play in many rooms. Each room allows one seat per account and email, including the auctioneer.
+2. In **Create room**, confirm the league and enter your auctioneer name. Set **Participants** to the number of team owners (1–10), excluding yourself. Squad limits default to 20–25 for IPL and 8–18 for WPL. The default purse is ₹120 Cr. Share the room ID or link.
+3. Participants choose **Join room** and enter a team name and room ID. A shared link fills in the room ID. The room determines the league for every participant. Email updates are optional for either role.
+4. **Start the auction** becomes available once every team has registered. Only the auctioneer can start. A returning owner keeps their existing seat, even in a full room. The registration count includes disconnected teams. The minimum squad size and purse checks still apply.
 5. Choose **Pause auction** to stop bids. Closing a tab leaves the auction status unchanged. The server saves accepted actions, including the current player, leading bid, squads, budgets and remaining pool. A running room can still receive bids while the auctioneer is away.
 6. Sign in with the same Google account on any device. In **My rooms**, auctioneers choose **Resume** and participants choose **Join**. Only the auctioneer can resume a paused auction. Close the previous tab first. After a network failure, allow time for the previous connection to expire.
-7. Finish the active lot and meet each squad minimum before choosing **End auction**. This action is final and returns everyone home with the room ID filled in. To return later, choose **Leaderboard** on the home page and enter the ID, or select **Results** under **My rooms** below the room controls on `/auction`.
-8. For a new room, the auctioneer opens **Team management → Trading window**, sets one or two windows in IST and selects **Publish trading dates**. Review both windows first. The published schedule is final.
+7. Finish the active lot and meet each squad minimum before choosing **End auction**. This action is final and returns everyone home. Choose **Leaderboard** or **Team management** to open a separate entry page with the room ID filled in. To return later, enter the ID on that page or select a completed room under **My rooms**.
+8. For a new room, the auctioneer opens **Team management → Trading window**, sets one or two windows in IST and selects **Publish trading dates**. Published dates are final. If only one window was published, use **Add second window** before or after it closes, then **Publish second window**.
 
 ## Upgrading existing rooms
+
+The room creation request to `POST /api/auth/rooms` and live auction state include `participantCount`. The server restores this count on restart. Rooms without a configured count retain the previous rule allowing a start with 1–10 registered teams.
 
 Existing Google-linked seats continue to work. Private rejoin codes and team resets have been retired. Legacy seats without a Google subject cannot sign in to control a team or auction. A name, contact email or room ID alone does not establish ownership. Room results remain readable. The upgrade leaves obsolete code-hash columns untouched.
 
 Hibernate schema update adds the new columns at startup. On a manually managed MySQL database, apply only missing columns.
 
 ```sql
+ALTER TABLE rooms ADD COLUMN league VARCHAR(8) NULL;
+ALTER TABLE rooms ADD COLUMN participant_count INT NULL;
 ALTER TABLE rooms ADD COLUMN auctioneer_name VARCHAR(100);
 ALTER TABLE rooms ADD COLUMN auctioneer_email VARCHAR(254);
 ALTER TABLE rooms ADD COLUMN auctioneer_google_subject VARCHAR(255);
@@ -46,10 +50,13 @@ ALTER TABLE room_state ADD COLUMN reauction_player_ids TEXT;
 
 - Use credentials with `GET /api/auth/session`. It returns 204 when Google is unconfigured, a public client ID and nonce before sign-in, or the current account and memberships. POST the credential to `/api/auth/google`. The backend verifies the signature, issuer, audience, expiration, verified email and nonce. Sign in again after server restart or session expiry.
 - Send the session cookie and `X-Auction-Session` header for `POST /api/auth/rooms` and `POST /api/auth/logout`. The old unauthenticated `POST /api/rooms` returns 401. Keep credentials, email and session keys out of URLs, public topics and logs.
+- `GET /api/players/leagues` lists each league, latest season and available player count. `GET /api/players?league=WPL` reads `wpl_players`. It must contain the same auction columns as `players`. Additional columns such as `category` are ignored. A missing or empty WPL catalog prevents WPL room creation.
+- Send `league` as `IPL` or `WPL`. Omitting it selects IPL. Existing rooms with no league also use IPL. Memberships, auction state and results carry the room’s league. Restoring a room reads the original player IDs from that league even after a season change.
 - Room creation returns a plain room ID. Omit `auctioneerEmail` to skip leaderboard email. Schedule trading separately after the auction.
 
 ```json
 {
+  "league": "IPL",
   "auctioneerName": "Host",
   "minPlayersPerTeam": 20,
   "maxPlayersPerTeam": 25,
@@ -64,13 +71,15 @@ ALTER TABLE room_state ADD COLUMN reauction_player_ids TEXT;
 
 ## Catalog changes after an auction
 
-Completed rooms restore squads and winning prices from saved purchases. Missing available or unsold players are omitted from the replacement list. Weekly picks and trades use the linked Google account. An unfinished bid in an older completed room does not count as a purchase.
+Completed rooms restore squads and winning prices from saved purchases. Missing available or unsold players are omitted from the replacement list. Booster cards and trades use the linked Google account. An unfinished bid in an older completed room does not count as a purchase.
+
+Purchases and replacements save the franchise in `team_players.player_franchise`. On restart, older purchases recover missing franchises by player ID from the room's league catalog. The room state uses `teams[].players[].franchise` for weekly captain choices and match previews. Hibernate update adds the nullable column. For manually managed MySQL apply `src/main/resources/db/purchase-franchise.sql` once.
 
 For an auction that has not ended, restore any missing pool or current player records under their original IDs before resuming.
 
 ## Trading windows
 
-New rooms report `AWAITING_SETUP` and reject offers until the auctioneer publishes a schedule and a window opens. After joining the ended room with `results: true`, the auctioneer sends `/app/rooms/{roomId}/schedule-trading` once. Use local times in Asia/Kolkata without an offset. Omit both second-window fields for a single window.
+New rooms report `AWAITING_SETUP` and reject offers until the auctioneer publishes a schedule and a window opens. After joining the ended room with `results: true`, the auctioneer sends `/app/rooms/{roomId}/schedule-trading`. Use local times in Asia/Kolkata without an offset. Omit both second-window fields to publish just the first window.
 
 ```json
 {
@@ -81,9 +90,22 @@ New rooms report `AWAITING_SETUP` and reject offers until the auctioneer publish
 }
 ```
 
-The form initially suggests the current time through seven days later. The first closing time must be in the future. Each window must close after opening, and a second window must start at or after the first closes. The server includes the opening instant and excludes the closing instant.
+When `window.intervals` contains exactly one entry, the auctioneer can send a second request to the same destination with only these fields, even in phase `CLOSED`.
+
+```json
+{
+  "secondTradeOpensAt": "2027-04-25T19:00",
+  "secondTradeClosesAt": "2027-04-25T19:30"
+}
+```
+
+Each newly published window must close in the future and after its opening time. The second can start at or after the first closes. Opening is inclusive and closing is exclusive. Published windows cannot be edited and the room allows at most two.
 
 The trade board reports the published dates in `window.intervals`. The phase is `SCHEDULED` with the next `opensAt`, `FIRST_WINDOW` or `SECOND_WINDOW` with `closesAt`, then `CLOSED`. The client displays these instants in IST and refreshes at the next boundary. Existing rooms retain their dates.
+
+Publishing a window queues one opening email per participating team in the same database transaction. The header shows the next opening or active closing time. Announcements include the room link and closing time in IST. The sender uses each participant’s Google address, falling back to their saved leaderboard contact for older accounts. The leaderboard subscription checkbox applies only to match reports.
+
+`auction.trading-email.enabled` defaults to `fantasy.email.enabled` and uses the existing SMTP credentials. The sender checks every 15 seconds and retries failed deliveries after five minutes while trading remains open. Newly published windows and manually opened legacy midseason windows queue notices. Dates published before this update are not backfilled. For manually managed MySQL schemas apply `src/main/resources/db/trade-window-notices.sql` before deployment.
 
 For older rooms without custom dates, the server uses `ipl_fixtures` for `fantasy.season` (default 2027). Import the [test fixtures](src/main/resources/db/README-ipl-2027.md) if needed. Times use Asia/Kolkata.
 
@@ -130,13 +152,19 @@ A player needs name, role, basePriceCr and setNumber. Supply id for CricketData 
 
 ## Room results
 
-Opening **Results** from **My rooms** shows section choices. **View leaderboard** on the home page opens the rankings directly for a completed room.
+The home page links to `/leaderboard` and `/team-management`. Each page accepts a room ID or a saved room from the signed-in account. Opening a room keeps you in the selected section. Old `/results/{roomId}` links redirect according to their `view` parameter.
 
-- **Overview** contains **My squad** and **Leaderboard**. Select a team to see its purse, spending, squad size, roster and auction bids. The leaderboard ranks the room by fantasy points for the configured match.
-- **Team management** contains **Weekly picks**, **Trading window** and the **IPL 2027 schedule**. The auctioneer sees **Manage players** in place of **Weekly picks**. Sign in with your auction account to manage the room or your team. **Room access** shows the connection status and squad limits.
+- **Leaderboard** at `/leaderboard/{roomId}` shows season standings and **My squad**. Expand a team, week and match for the points breakdown from `GET /api/rooms/{roomId}/leaderboard/season`. Select any squad to see its purse, spending, roster and auction bids. Role filters affect only the roster.
+- **Team management** at `/team-management/{roomId}` contains **Booster cards** and **Trading window**. The auctioneer sees **Manage players** in place of **Booster cards**. Sign in with the account used in the auction. IPL rooms also show the test fixture schedule.
+
+For a walkthrough without an account, scroll below the live bidding demo on the home page. Expand the rules, swap the sample captain and vice-captain, or try a trade vote. These examples run in the browser and leave room data unchanged.
 
 `GET /api/rooms/{roomId}/results` returns each player's role, base price (`basePriceCr`) and final purchase price (`soldPriceCr`). The server uses room-specific prices, the opening bid or the original catalog entry for older purchases. If none exists, the base price is unknown.
 
 Each team's `playersBidFor`, `playersBought` and `playersMissed` count distinct players at auction, even after trades and replacements. Each entry in `missedPlayers` includes `id`, `name`, `highestBidCr`, `winningBidCr` and `runnerUp`. **Missed by one bid** means this team placed the bid immediately before the sale-winning bid. **Outbid earlier** contains the remaining misses. Earlier rooms without bid history can show purchases but cannot reconstruct losing bids.
 
 Hibernate update creates auction_bids, weekly_picks, player_replacements and the nullable room_state.player_overrides JSON column. On manually managed MySQL schemas apply `src/main/resources/db/auction-season.sql` once after the trading migration.
+
+For single-use cards, Hibernate update creates `booster_plays` and nullable country columns on purchases and replacements. On manually managed MySQL schemas, apply `src/main/resources/db/booster-cards.sql` once after `auction-season.sql`. Deploy the backend before the updated frontend. See `FANTASY.md` for the private picks messages and scoring rules.
+
+For room schedules and match-specific boosters, Hibernate update adds `room_fixtures`, `booster_plays.match_number` and `booster_plays.match_starts_at`. Manually managed schemas need `src/main/resources/db/room-fixtures-and-boosters.sql` once after `booster-cards.sql`. Fetch `GET /api/rooms/{roomId}/schedule` for both the schedule and card picker. A season card requires a future `matchNumber` from the chosen week. Refresh picks and fixtures when `/topic/room/{roomId}/fixtures` changes.

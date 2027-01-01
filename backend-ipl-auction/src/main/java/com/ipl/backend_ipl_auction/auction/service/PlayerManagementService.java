@@ -78,14 +78,19 @@ public class PlayerManagementService {
         change.setTeamId(team.getId());
         change.setOutgoingId(old.getId());
         change.setOutgoingName(old.getName());
+        change.setOutgoingCountry(old.getCountry());
         change.setIncomingId(next.getId());
         change.setChangedAt(Instant.now());
         updatePool(state, next.getId(), () -> {
             var purchase = purchases.findByTeamIdAndPlayerId(team.getId(), old.getId())
                     .orElseThrow(() -> new IllegalStateException("Ownership changed. Refresh the room."));
             purchase.setPlayerId(next.getId());
+            // A replacement inherits the price, but starts its own trade history.
+            purchase.setOriginalTeamId(null);
             purchase.setPlayerName(next.getName());
             purchase.setPlayerRole(next.getRole());
+            purchase.setPlayerCountry(next.getCountry());
+            purchase.setPlayerFranchise(next.getFranchise());
             replacements.save(change);
             trades.expirePending(state.getRoomId(), Set.of(old.getId()), change.getChangedAt());
             state.getAvailablePlayers().remove(incoming);

@@ -23,6 +23,7 @@ public class AuctionRoomState {
     // Only a connected session owns the seat. Disconnecting keeps the team and its squad.
     private final Map<Long, String> teamSessions = new HashMap<>();
 
+    private Integer participantCount;
     private int minPlayersPerTeam;
     private int maxPlayersPerTeam;
     private Player currentPlayer;

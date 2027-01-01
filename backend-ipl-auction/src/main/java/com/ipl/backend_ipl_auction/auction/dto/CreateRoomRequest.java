@@ -12,6 +12,8 @@ public class CreateRoomRequest {
     private String auctioneerName;
     @lombok.ToString.Exclude
     private String auctioneerEmail;
+    /** Number of participating teams, excluding the auctioneer. */
+    private Integer participantCount;
     private Integer minPlayersPerTeam;
 
     /** Max players per team (default 25). */

@@ -20,6 +20,12 @@ public class TeamPlayerEntity {
 
     private String playerRole;
 
+    @Column(name = "player_country")
+    private String playerCountry;
+
+    @Column(name = "player_franchise")
+    private String playerFranchise;
+
     private double price;
 
     // Null until the first swap. The original auction price stays with the player.

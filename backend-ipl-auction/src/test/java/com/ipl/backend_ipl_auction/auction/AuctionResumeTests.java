@@ -39,6 +39,53 @@ class AuctionResumeTests {
     }
 
     @Test
+    void participantTargetSurvivesRestartAndCountsEachTeamOnlyOnce() {
+        for (int i = 1; i <= 2; i++) {
+            var player = new PlayerEntity();
+            player.setId("registration-" + i);
+            player.setName("Registration player " + i);
+            player.setStatus(PlayerStatus.AVAILABLE);
+            player.setBasePriceCr(1);
+            players.save(player);
+        }
+        var request = roomRequest("Host");
+        request.setParticipantCount(2);
+        request.setMinPlayersPerTeam(1);
+        var service = restart();
+        var room = service.createRoom(request, account("Host")).roomId();
+        join(service, room, "host", "Host", Role.AUCTIONEER);
+        var first = join(service, room, "one", "Bunty", Role.PARTICIPANT);
+        assertThatThrownBy(() -> service.startAuction(room, "host"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("1/2");
+        assertThat(service.requireRoom(room).getAuctionStatus()).isEqualTo(AuctionStatus.NOT_STARTED);
+
+        var restored = restart();
+        join(restored, room, "host2", "Host", Role.AUCTIONEER);
+        var lobby = restored.toDto(restored.requireRoom(room));
+        assertThat(lobby.getParticipantCount()).isEqualTo(2);
+        assertThat(lobby.getTeams()).hasSize(1);
+        assertThatThrownBy(() -> restored.startAuction(room, "host2")).hasMessageContaining("1/2");
+        join(restored, room, "two", "Shunis", Role.PARTICIPANT);
+        assertThatThrownBy(() -> join(restored, room, "extra", "Extra", Role.PARTICIPANT))
+                .hasMessageContaining("full");
+        assertThat(join(restored, room, "returning", "Bunty", Role.PARTICIPANT).teamId()).isEqualTo(first.teamId());
+        assertThat(restored.requireRoom(room).getTeams()).hasSize(2);
+        restored.startAuction(room, "host2");
+        assertThat(restored.requireRoom(room).getAuctionStatus()).isEqualTo(AuctionStatus.RUNNING);
+    }
+
+    @Test
+    void participantTargetMustBeWithinRoomCapacity() {
+        var service = restart();
+        var request = roomRequest("Host");
+        for (int count : List.of(0, 11)) {
+            request.setParticipantCount(count);
+            assertThatThrownBy(() -> service.createRoom(request, account("Host")))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("participants");
+        }
+    }
+
+    @Test
     void googleSeatsAreUniquePerRoomAcrossRolesAndRejoinWithoutCodes() {
         var service = restart();
         var account = new GoogleAccount("google-1", "bunty@example.invalid");
@@ -166,6 +213,40 @@ class AuctionResumeTests {
         var seat = join(service, room, "a", "Bunty", Role.PARTICIPANT);
         assertThat(teams.findById(seat.teamId()).orElseThrow().getLeaderboardEmail()).isNull();
         assertThat(rooms.findByRoomCode(room).orElseThrow().getAuctioneerEmail()).isNull();
+    }
+
+    @Test
+    void restoredSquadKeepsFranchisesForLegacyAndNewPurchases() {
+        var franchises = Map.of("bumrah", "MI", "sooryavanshi", "RR", "archer", "RR");
+        franchises.forEach((id, franchise) -> {
+            var player = new PlayerEntity();
+            player.setId(id);
+            player.setName(id);
+            player.setFranchise(franchise);
+            player.setBasePriceCr(2);
+            player.setStatus(PlayerStatus.AVAILABLE);
+            players.save(player);
+        });
+        var auction = restart();
+        String room = create(auction, "Host").roomId();
+        join(auction, room, "host", "Host", Role.AUCTIONEER);
+        var team = join(auction, room, "team", "Bunty", Role.PARTICIPANT).teamId();
+        auction.startAuction(room, "host", new AuctionRoomService.SquadLimits(1, 3));
+        for (String id : franchises.keySet()) {
+            auction.selectNextPlayer(room, "host", id);
+            assertThat(auction.placeBid(room, "team", team, id, 2).accepted()).isTrue();
+            auction.markPlayerSold(room, "host");
+        }
+        auction.endAuction(room, "host");
+        var legacy = purchases.findByTeamIdAndPlayerId(team, "bumrah").orElseThrow();
+        assertThat(legacy.getPlayerFranchise()).isEqualTo("MI");
+        legacy.setPlayerFranchise(null);
+        purchases.save(legacy);
+        players.deleteById("archer");
+        var restored = restart();
+        var squad = restored.toDto(restored.requireRoom(room)).getTeams().getFirst().getPlayers();
+        assertThat(squad).hasSize(3).allSatisfy(p ->
+                assertThat(p.getFranchise()).isEqualTo(franchises.get(p.getId())));
     }
 
     @Test

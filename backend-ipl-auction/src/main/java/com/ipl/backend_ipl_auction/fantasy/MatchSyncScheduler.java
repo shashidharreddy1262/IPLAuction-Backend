@@ -3,10 +3,12 @@ package com.ipl.backend_ipl_auction.fantasy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.ipl.backend_ipl_auction.auction.model.League;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -30,7 +32,8 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 @EnableConfigurationProperties({MatchSyncScheduler.Settings.class, FantasyRuleEngine.class})
 public class MatchSyncScheduler {
     @ConfigurationProperties("fantasy")
-    record Settings(UUID matchId, String apiKey, String sampleFile, Path outputDir, boolean compareProviderPoints) {
+    record Settings(UUID matchId, String apiKey, String sampleFile, Path outputDir, boolean compareProviderPoints,
+                    @DefaultValue("IPL") League league) {
         Path reportPath(boolean sample) {
             return outputDir.resolve(matchId + (sample ? "-sample.json" : ".json"));
         }
@@ -44,7 +47,12 @@ public class MatchSyncScheduler {
     private final ApplicationEventPublisher events;
 
     record Report(UUID matchId, String name, boolean sample, boolean ended,
-                  List<FantasyRuleEngine.PlayerScore> players, Instant kickoff) {
+                  List<FantasyRuleEngine.PlayerScore> players, Instant kickoff, League league, boolean hasKickoff,
+                  FantasyRuleEngine rules, JsonNode data) {
+        Report(UUID matchId, String name, boolean sample, boolean ended,
+               List<FantasyRuleEngine.PlayerScore> players, Instant kickoff, League league) {
+            this(matchId, name, sample, ended, players, kickoff, league, true, null, null);
+        }
         static Report from(JsonNode saved, boolean sample, List<FantasyRuleEngine.PlayerScore> players) {
             JsonNode data = saved.path("data");
             String gmt = data.path("dateTimeGMT").asText("");
@@ -58,8 +66,13 @@ public class MatchSyncScheduler {
             } else {
                 kickoff = Instant.parse(saved.path("processedAt").asText());
             }
+            var rates = saved.path("rules");
+            var rules = rates.path("run").isInt() && rates.path("boundary").isInt() && rates.path("wicket").isInt()
+                    ? new FantasyRuleEngine(rates.get("run").asInt(), rates.get("boundary").asInt(), rates.get("wicket").asInt())
+                    : null;
             return new Report(UUID.fromString(data.get("id").asText()), data.path("name").asText(),
-                    sample, !saved.path("provisional").asBoolean(), players, kickoff);
+                    sample, !saved.path("provisional").asBoolean(), players, kickoff,
+                    League.valueOf(saved.path("league").asText("IPL")), !gmt.isBlank(), rules, data);
         }
     }
 
@@ -138,13 +151,15 @@ public class MatchSyncScheduler {
         if (!settings.matchId().toString().equals(data.path("id").asText()) || !data.path("matchEnded").isBoolean()) {
             throw new IllegalArgumentException("Unexpected match or completion flag");
         }
-        var scores = rules.score(data.path("scorecard"));
+        var defaults = rules.rates(java.util.Map.of());
+        var scores = new ScorecardScorer(defaults, java.util.Map.of()).score(data.path("scorecard"), data);
         var report = mapper.createObjectNode()
                 .put("source", sample ? "sample" : "cricketdata")
+                .put("league", settings.league().name())
                 .put("processedAt", Instant.now().toString())
                 .put("provisional", !data.get("matchEnded").booleanValue());
         report.set("data", data);
-        report.set("rules", mapper.valueToTree(rules));
+        report.set("rules", mapper.valueToTree(defaults));
         report.set("players", mapper.valueToTree(scores));
 
         Report event = Report.from(report, sample, scores);

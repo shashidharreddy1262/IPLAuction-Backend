@@ -54,10 +54,15 @@ public class AuctionRoomService {
         if (request == null) throw new IllegalArgumentException("Enter room details.");
         League league = request.getLeague();
         if (league == null) throw new IllegalArgumentException("Choose IPL or WPL.");
+        Integer participantCount = request.getParticipantCount();
+        if (participantCount != null && (participantCount < 1 || participantCount > MAX_PARTICIPANTS_PER_ROOM)) {
+            throw new IllegalArgumentException("Choose between 1 and " + MAX_PARTICIPANTS_PER_ROOM + " participants.");
+        }
         String roomId = UUID.randomUUID().toString().substring(0, 8);
         RoomEntity roomEntity = new RoomEntity();
         roomEntity.setRoomCode(roomId);
         roomEntity.setLeague(league);
+        roomEntity.setParticipantCount(participantCount);
         roomEntity.setAuctioneerName(cleanName(request.getAuctioneerName()));
         roomEntity.setAuctioneerGoogleSubject(account.subject());
         roomEntity.setAuctioneerGoogleEmail(account.email());
@@ -85,10 +90,15 @@ public class AuctionRoomService {
         if (league == League.WPL && availablePlayers.isEmpty()) {
             throw new IllegalArgumentException("No WPL players are available for this season.");
         }
+        if (participantCount != null && (long) minimum * participantCount > availablePlayers.size()) {
+            throw new IllegalArgumentException("Only " + availablePlayers.size() + " players are available. "
+                    + "Reduce the minimum squad size or the participant count.");
+        }
         roomRepository.save(roomEntity);
 
         AuctionRoomState state = new AuctionRoomState(roomId);
         state.setLeague(league);
+        state.setParticipantCount(participantCount);
         state.setMinPlayersPerTeam(roomEntity.getMinPlayersPerTeam());
         state.setMaxPlayersPerTeam(roomMaxPlayers(roomEntity));
         availablePlayers.stream()
@@ -116,6 +126,7 @@ public class AuctionRoomService {
                     .roomId(state.getRoomId())
                     .league(state.getLeague())
                     .auctionStatus(state.getAuctionStatus())
+                    .participantCount(state.getParticipantCount())
                     .minPlayersPerTeam(state.getMinPlayersPerTeam())
                     .maxPlayersPerTeam(state.getMaxPlayersPerTeam())
                     .currentPlayer(state.getCurrentPlayer() == null ? null : copy(state.getCurrentPlayer()))
@@ -294,7 +305,8 @@ public class AuctionRoomService {
                     teamRepository.save(saved);
                 }
             } else {
-                if (state.getTeams().size() >= MAX_PARTICIPANTS_PER_ROOM) {
+                int capacity = state.getParticipantCount() == null ? MAX_PARTICIPANTS_PER_ROOM : state.getParticipantCount();
+                if (state.getTeams().size() >= capacity) {
                     throw new IllegalStateException("Room full. Existing teams can rejoin with their original Google account.");
                 }
                 if (state.getAuctionStatus() != AuctionStatus.NOT_STARTED) {
@@ -337,6 +349,11 @@ public class AuctionRoomService {
             ensureAuctioneer(state, sessionId);
             if (state.getAuctionStatus() != AuctionStatus.NOT_STARTED) {
                 throw new IllegalStateException("Auction has already started.");
+            }
+            Integer required = state.getParticipantCount();
+            if (required != null && state.getTeams().size() != required) {
+                throw new IllegalStateException("Wait for all participants to join. "
+                        + state.getTeams().size() + "/" + required + " registered.");
             }
             if (state.getTeams().isEmpty()) {
                 throw new IllegalStateException("Wait for at least one team before locking registration.");
@@ -573,6 +590,8 @@ public class AuctionRoomService {
             teamPlayerEntity.setPlayerId(player.getId());
             teamPlayerEntity.setPlayerName(player.getName());
             teamPlayerEntity.setPlayerRole(player.getRole());
+            teamPlayerEntity.setPlayerCountry(player.getCountry());
+            teamPlayerEntity.setPlayerFranchise(player.getFranchise());
             teamPlayerEntity.setPrice(price);
             teamPlayerEntity.setTeam(teamEntity);
 
@@ -728,6 +747,7 @@ public class AuctionRoomService {
 
         AuctionRoomState state = new AuctionRoomState(roomId);
         state.setLeague(roomEntity.getLeague());
+        state.setParticipantCount(roomEntity.getParticipantCount());
         state.setAuctionStatus(AuctionStatus.valueOf(stateEntity.getAuctionStatus()));
         state.setMaxPlayersPerTeam(roomMaxPlayers(roomEntity));
         // Old auctions never agreed on a minimum. Only set one if they haven't started.
@@ -807,6 +827,15 @@ public class AuctionRoomService {
 
         var squad = state.getTeams().values().stream().flatMap(t -> t.getPlayers().stream()).toList();
         if (!squad.isEmpty()) {
+            // Purchases from before franchise snapshots still need their team for match previews.
+            var missingFranchises = squad.stream()
+                    .filter(p -> p.getFranchise() == null || p.getFranchise().isBlank())
+                    .collect(Collectors.groupingBy(Player::getId));
+            if (!missingFranchises.isEmpty()) {
+                for (var entry : playerRepository.playersById(roomEntity.getLeague(), missingFranchises.keySet())) {
+                    missingFranchises.get(entry.getId()).forEach(p -> p.setFranchise(entry.getFranchise()));
+                }
+            }
             var prices = squadBasePrices(roomEntity.getLeague(), squad.stream().map(Player::getId).toList(), stateEntity,
                     bids.findByRoomCodeOrderByIdAsc(roomId));
             squad.forEach(p -> p.setBasePriceCr(prices.getOrDefault(p.getId(), 0.0)));
@@ -845,6 +874,8 @@ public class AuctionRoomService {
                 .id(tpe.getPlayerId())
                 .name(tpe.getPlayerName())
                 .role(tpe.getPlayerRole())
+                .country(tpe.getPlayerCountry())
+                .franchise(tpe.getPlayerFranchise())
                 .soldPriceCr(tpe.getPrice())
                 .status(PlayerStatus.SOLD)
                 .build();

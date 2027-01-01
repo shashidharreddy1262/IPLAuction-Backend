@@ -1,5 +1,6 @@
 package com.ipl.backend_ipl_auction.fantasy;
 
+import com.ipl.backend_ipl_auction.auction.model.League;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -48,7 +49,7 @@ class MatchSyncSchedulerTests {
 
     @Test
     void liveRequestDiscardsCredentialsAndPreservesReportOnError() throws Exception {
-        var job = new MatchSyncScheduler(new MatchSyncScheduler.Settings(ID, "test-key", "", output, false),
+        var job = new MatchSyncScheduler(new MatchSyncScheduler.Settings(ID, "test-key", "", output, false, League.IPL),
                 new FantasyRuleEngine(1, 2, 25), mapper, event -> {});
         var builder = RestClient.builder();
         var server = MockRestServiceServer.bindTo(builder).build();
@@ -73,7 +74,7 @@ class MatchSyncSchedulerTests {
 
     @Test
     void comparesByIdAndPreservesLocalPointsIncludingWhenProviderIsMissingPlayers() throws Exception {
-        var job = new MatchSyncScheduler(new MatchSyncScheduler.Settings(ID, "test-key", "", output, true),
+        var job = new MatchSyncScheduler(new MatchSyncScheduler.Settings(ID, "test-key", "", output, true, League.IPL),
                 new FantasyRuleEngine(1, 2, 25), mapper, event -> {});
         var builder = RestClient.builder();
         var server = MockRestServiceServer.bindTo(builder).build();
@@ -96,7 +97,7 @@ class MatchSyncSchedulerTests {
 
     @Test
     void optionalPointsFailureAndLowQuotaKeepTheScorecard() throws Exception {
-        var job = new MatchSyncScheduler(new MatchSyncScheduler.Settings(ID, "test-key", "", output, true),
+        var job = new MatchSyncScheduler(new MatchSyncScheduler.Settings(ID, "test-key", "", output, true, League.IPL),
                 new FantasyRuleEngine(1, 2, 25), mapper, event -> {});
         var builder = RestClient.builder();
         var server = MockRestServiceServer.bindTo(builder).build();
@@ -116,7 +117,7 @@ class MatchSyncSchedulerTests {
 
     @Test
     void sampleNeverCallsEitherEndpointEvenWithComparisonEnabled() throws Exception {
-        var job = new MatchSyncScheduler(new MatchSyncScheduler.Settings(ID, "test-key", SAMPLE.toString(), output, true),
+        var job = new MatchSyncScheduler(new MatchSyncScheduler.Settings(ID, "test-key", SAMPLE.toString(), output, true, League.IPL),
                 new FantasyRuleEngine(1, 2, 25), mapper, event -> {});
         var builder = RestClient.builder();
         var server = MockRestServiceServer.bindTo(builder).build();
@@ -130,6 +131,6 @@ class MatchSyncSchedulerTests {
                 [{"batting":[{"batsman":{"id":"a"},"r":10,"4s":1,"6s":1}],"bowling":[]},
                  {"batting":[],"bowling":[{"bowler":{"id":"a"},"w":2,"r":20}]}]
                 """);
-        assertThat(new FantasyRuleEngine(1, 2, 25).score(innings).getFirst().points()).isEqualTo(64);
+        assertThat(new FantasyRuleEngine(1, 2, 25).score(innings).getFirst().points()).isEqualTo(66);
     }
 }

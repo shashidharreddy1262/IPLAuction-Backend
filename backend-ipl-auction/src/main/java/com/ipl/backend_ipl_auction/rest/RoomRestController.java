@@ -7,6 +7,7 @@ import com.ipl.backend_ipl_auction.auction.dto.TeamResultDto.MissedPlayer;
 import com.ipl.backend_ipl_auction.auction.dto.TeamResultDto;
 import com.ipl.backend_ipl_auction.auction.service.AuctionRoomService;
 import com.ipl.backend_ipl_auction.auction.service.SquadHistory;
+import com.ipl.backend_ipl_auction.fantasy.MatchWeeks;
 import com.ipl.backend_ipl_auction.persistence.entity.BidEntity;
 import com.ipl.backend_ipl_auction.persistence.entity.RoomEntity;
 import com.ipl.backend_ipl_auction.persistence.entity.TeamPlayerEntity;
@@ -100,6 +101,7 @@ public class RoomRestController {
                 .roomId(roomId)
                 .league(room.getLeague())
                 .auctionStatus(state == null ? null : state.getAuctionStatus())
+                .weeks(MatchWeeks.forRoom(room))
                 .teams(teamResults)
                 .build();
 
@@ -133,6 +135,7 @@ public class RoomRestController {
                 .id(e.getPlayerId())
                 .name(e.getPlayerName())
                 .role(e.getPlayerRole())
+                .originalTeamId(e.getOriginalTeamId())
                 .basePriceCr(basePriceCr)
                 .soldPriceCr(e.getPrice())
                 .build();

@@ -73,7 +73,7 @@ public class LeaderboardEmail {
             String stem = "leaderboard-" + room + "-" + report.matchId() + (report.sample() ? "-sample" : "");
             var entries = leaderboard.rank(report, roomCode, options.playerIds() == null ? Map.of() : options.playerIds());
             if (entries.isEmpty()) return;
-            String title = (report.sample() ? "[SAMPLE] " : "") + "IPL Fantasy | " + room + " | Match leaderboard";
+            String title = (report.sample() ? "[SAMPLE] " : "") + report.league() + " Fantasy | " + room + " | Match leaderboard";
             String html = render(title, report.name(), entries);
             Files.writeString(directory.resolve(stem + ".html"), html);
             if (!options.enabled() || (report.sample() && !options.sendSample()) || recipients.isEmpty()) return;
@@ -95,6 +95,8 @@ public class LeaderboardEmail {
                             stem, failure.getClass().getSimpleName());
                 }
             }
+        } catch (LeaderboardService.DifferentLeague ignored) {
+            // This match belongs to the other league.
         } catch (Exception failure) {
             log.error("Leaderboard failed for {} ({}). Check room and mappings.",
                     report.matchId(), failure.getClass().getSimpleName());

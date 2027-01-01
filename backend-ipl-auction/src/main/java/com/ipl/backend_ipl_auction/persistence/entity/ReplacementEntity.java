@@ -21,6 +21,8 @@ public class ReplacementEntity {
     private String outgoingId;
     @Column(nullable = false)
     private String outgoingName;
+    @Column(name = "outgoing_country")
+    private String outgoingCountry;
     @Column(nullable = false, length = 50)
     private String incomingId;
     @Column(nullable = false)

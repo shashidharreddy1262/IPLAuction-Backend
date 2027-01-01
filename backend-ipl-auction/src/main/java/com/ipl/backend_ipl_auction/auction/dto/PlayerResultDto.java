@@ -9,6 +9,7 @@ public class PlayerResultDto {
     private String id;
     private String name;
     private String role;
+    private Long originalTeamId;
     private Double basePriceCr;
     private double soldPriceCr;
 }

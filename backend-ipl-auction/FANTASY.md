@@ -39,9 +39,59 @@ The latest successful report is FANTASY_OUTPUT_DIR/<match-id>.json (default
 directory `fantasy-output/`). Mount persistent writable storage in containers.
 Check processedAt and provisional before using scores. Failures leave the previous
 file intact. The report includes match data, applied rules and player totals across
-innings. Change fantasy.points.run, boundary and wicket in application.properties
-or set FANTASY_POINTS_RUN, FANTASY_POINTS_BOUNDARY and FANTASY_POINTS_WICKET.
-Both fours and sixes earn the boundary bonus. Only bowling rows award wickets.
+innings. The global settings `fantasy.points.run`, `fantasy.points.boundary`
+and `fantasy.points.wicket` supply defaults for runs, fours and bowling wickets.
+
+## Fantasy rules by room
+
+Open **Leaderboard → Fantasy rules** to compare the default and room values.
+The room's Google-linked auctioneer can choose **Edit rules**, change points
+and rate minimums, then **Save & recalculate**. **Use defaults** stages a reset
+until saved. Each room has independent overrides in `room_fantasy_rules`.
+Hibernate update creates the table. For manual schemas use
+`src/main/resources/db/room-fantasy-rules.sql`.
+
+The next leaderboard read recalculates past matches with saved scorecards.
+New match emails use the same calculation. Editing rules does not fetch a
+scorecard, resend mail, change another room or modify the saved report.
+Older reports without a raw scorecard retain their saved base points.
+Open **Base points** under a player to see the scoring calculation. Each item in
+`contributions` contains a label, calculation and signed points. The items sum to
+`basePoints` before multipliers. The aggregate `breakdown` remains available for
+older clients. Winning prices are shown in the squad and auction records.
+
+| Event | Default points |
+| --- | --- |
+| Named starter, once per match | +4 |
+| Each run, extra per four, extra per six | +1, +2, +4 |
+| Dismissed for zero as a batter, keeper or all-rounder | −2 |
+| 50–99 or 100+ runs | +8 or +16 |
+| Strike rate after 10 balls, bands starting at 0, 60, 80, 130, 170 | −4, −2, 0, +2, +4 |
+| Bowling wicket, maiden | +25, +8 |
+| 3, 4 or 5+ wickets | +4, +8, +16 |
+| Economy after two overs, bands starting at 0, 6, 7, 10, 12 | +4, +2, 0, −2, −4 |
+| Catch, stumping, direct run-out, shared run-out per fielder | +8, +12, +12, +6 |
+
+The scoring reference gives ranges and leaves some bands open. These are
+initial choices. Only the highest milestone and haul apply per innings.
+Bowling wickets come from `w`. Economy uses legal balls, so 1.5 overs means
+11 deliveries. Missing rate inputs earn no rate adjustment.
+
+Check the first IPL response for provider IDs, dismissal codes, lineup and
+fielding detail. The saved Australia–New Zealand example has no explicit
+starting XI and only aggregate run-out counts. The scorer accepts named
+players with IDs in `startingXI`, `playingXI` or `playing11`, or explicit
+player flags. It never infers starters from batting or bowling. Direct and
+shared counts use `runoutDirect` and `runoutAssist` when present. Remaining
+`runout` counts earn the editable unclassified value, initially 0.
+Duck penalties require a known role and an explicit dismissal. Check player ID
+mappings before comparing local scores to CricketData.
+
+`GET /api/rooms/{roomId}/fantasy-rules` returns rule definitions, value bounds
+and room overrides. `POST` to the same path with the auctioneer's session cookie
+and `X-Auction-Session` replaces all overrides with an object of integer values.
+For example, `{"wicket":30,"minBalls":12}` customizes two settings and resets
+the rest. Send `{}` to restore all defaults.
 
 ## Compare points with CricketData
 
@@ -54,8 +104,8 @@ remaining than the scorecard cost, the scheduler skips the second call.
 
 In the saved JSON, `pointsComparison` joins the provider totals to local points
 by player ID, before weekly multipliers. A missing provider total appears as null.
-A fielding-only player can earn provider points and zero local points. The
-leaderboard and email continue using local scores. If comparison fails, the
+The comparison uses the common report before room-specific rules and roles.
+The leaderboard and email continue using local scores. If comparison fails, the
 scheduler still saves the scorecard and local scores.
 
 To read an existing live report without scheduling calls or sending mail, run
@@ -108,12 +158,19 @@ a pending marker for a manual retry. Use one scheduler instance per output direc
 
 ## Frontend leaderboard API
 
-Choose **Leaderboard** on the room results page to load standings on demand.
-**Refresh** reads the latest saved report. The page labels sample and provisional
+Choose **Leaderboard** on the home page and enter your room ID to view standings and squads.
+
+The scheduler processes one configured match at a time. Set `fantasy.league=WPL` (or `FANTASY_LEAGUE=WPL`) alongside the WPL match ID and matching player mappings to score that league. The default is `IPL`. Reports store their league and legacy reports count as IPL. Rooms in the other league receive no email and the API returns `REPORT_NOT_READY` for them.
+
+**Refresh** reads saved reports. The page labels sample and provisional
 scores and preserves tied ranks. When no report is ready or a sample has only
 zero scores, a **Test scores** preview uses the room's team names. For an
 all-zero real report, the preview is optional. These synthetic scores exist
 only in the browser and never affect room data or email.
+
+`GET /api/rooms/{roomId}/leaderboard/season` aggregates saved CricketData reports in `fantasy.output-dir` by match UUID, room league and kickoff year in India (`fantasy.season`, default 2027). Retain the reports for the season. A fresh sync for an existing match replaces its previous score. Provisional results count and are marked. In sample mode this endpoint uses only the configured sample. Refreshing makes no provider requests.
+
+Expand a team, week and match to inspect each player's base score, batting and bowling statistics and bonuses. Each entry includes `weeks[].matches[].players[]`. Scoring follows the room’s match weeks in India. Without custom or league dates, weeks start on Monday. Only weeks with reports appear. Each player total equals `basePoints + captainBonus + viceCaptainBonus + boosterBonus`. The season booster adds the eligible subtotal including captain bonuses. The auction price does not award points. Players without a mapped scorecard entry contribute zero.
 
 GET /api/rooms/{roomId}/leaderboard takes the auction room code used by the
 results endpoint. It reads the configured match's latest saved report and
@@ -130,23 +187,53 @@ sample and provisional scores in the UI. Refresh after a new report is saved.
 Handle 404 for unknown rooms or a disabled demo, 409 for unfinished auctions
 or empty squads with no teams, and 503 for missing or invalid reports.
 
-## Weekly captain and vice-captain
+## Booster cards
 
-After the auction, open **Leaderboard** on the home page, enter the room ID and choose **Team management**. Sign in with the Google account you used for the auction. Under **Weekly picks**, choose a week or match date and two different players on your squad. Weeks run Monday through Sunday in Asia/Kolkata. Each new week starts without multipliers unless you saved picks for it in advance.
+After an auction, sign in as a participant and open **Team management → Booster cards**. Select a match week from the room calendar. Captain Duo renews weekly. Pick two different players you own for 2× captain and 1.5× vice-captain points. Update the pair before a match starts. Trades and replacements do not transfer captaincy.
 
-The joined session determines the team. Send `{}` to `/app/rooms/{roomId}/picks` to read selections and use `/app/rooms/{roomId}/save-picks` to save a pair. Both reply privately on `/user/queue/picks` with currentWeek and selections. Use the Monday date for weekStart.
+Each team can use each special card once per season in its room. Choose a week, select one card, then choose and confirm one upcoming match before kickoff. The card doubles eligible points for that match only, including on doubleheader days. The weekly captain and vice-captain still apply to other matches that week. A team can reserve at most one special card per week. A saved card cannot be moved by the participant.
+
+| Card | Players earning 2× |
+| --- | --- |
+| Double Power | All players on your team at match start |
+| Indian Warrior | Indian players |
+| Overseas Stars | Overseas players |
+
+An eligible captain earns 4× and an eligible vice-captain earns 3×. For example, Double Power with a 200-point captain and a 100-point vice-captain contributes 800 + 300 = 1,100. Both email and in-app rankings use these multipliers and preserve fractional points. Missing countries receive neither nationality bonus. New purchases and replacements retain country for scoring. Older squads fall back to room overrides and the league catalog.
+
+The participant session identifies the team. Send `{}` to `/app/rooms/{roomId}/picks` or send the following to `/app/rooms/{roomId}/save-picks`. Use the selected week’s start date for `weekStart`. Omit both `booster` and `matchNumber` to save only the pair. Omit both player IDs to lock only the card. Use the match number from the room schedule.
 
 ```json
-{"weekStart":"2027-03-29","captainId":"virat","viceCaptainId":"rajat"}
+{"weekStart":"2027-03-29","captainId":"virat","viceCaptainId":"rajat","booster":"DOUBLE_POWER","matchNumber":3}
 ```
 
-The room leaderboard and email use squad ownership and the latest pair saved by match start. A captain earns 2×, a vice-captain 1.5× and everyone else 1×. For 200 and 100 raw points the pair contributes 400 + 150 = 550. Half-points are preserved. Trades and replacements do not transfer captaincy. Review your selections after a roster change.
+Both responses go privately to `/user/queue/picks`. The response includes `currentWeek`, current and future captain `selections`, and `boosterWeeks` and `boosterMatches` mapping each card name to its week start date and room match number. Each room gets its own cards. Old weekly reservations without a match cannot award points. Choose a match to activate each such card.
 
-Scoring uses CricketData dateTimeGMT. Date-only reports use midnight India time. Undated reports, including the bundled sample, use the saved processing timestamp. For reliable historical scoring provide a match start time. The leaderboard continues to show one configured match at a time. The fictional demo ignores room selections.
+**Weekly history** shows each saved week, including weeks with a special card alone. Expand **Earlier picks** to review changes or **Upcoming weeks** to see reservations. Each history entry includes `picks`, `booster`, `lockedAt`, `matchNumber` and `matchStartsAt`. Times display in India.
 
-## IPL 2027 test schedule
+The fixture list has no CricketData UUIDs. For a season bonus, the report's explicit `dateTimeGMT` must match the unique kickoff instant saved for that room's fixture. Use matching kickoffs in test reports. Weekly picks still use midnight IST for date-only reports and processing time for undated reports. Neither fallback awards a season bonus. Email shows one configured match at a time. The fictional demo ignores room selections.
 
-In room results, open **Team management → IPL 2027 schedule** to filter matches by franchise. After an auction, the **Weekly picks** selector marks weeks with fixtures. Select a match week and expand its list to check the games before picking a captain and vice-captain. Weeks begin on Monday in India.
+## Room schedules
+
+Open **Team management** and select the IPL or WPL schedule to filter by franchise. The signed-in auctioneer can add matches or edit teams, venue, stage and IST start time before kickoff. The server assigns new match numbers. Edits preserve match numbers and affect only this room. Rescheduling moves the attached boosters and rejects a move that would put two cards for a team in the same week. Weekly captain picks remain in their original week.
+
+Read the room calendar with `GET /api/rooms/{roomId}/schedule`. The shared calendar at `GET /api/seasons/{season}/schedule` defaults to IPL. Add `?league=WPL` for WPL. To save, send `POST /api/rooms/{roomId}/schedule` with the signed-in auctioneer's session cookie and `X-Auction-Session` header. Omit `matchNumber` to add, or include an existing number to edit. Connected room clients receive a refresh notification on `/topic/room/{roomId}/fixtures`.
+
+```json
+{"stage":"Final","teamOne":"RCB","teamTwo":"MI","startsAtIst":"2027-06-01T19:30","venue":"Mumbai"}
+```
+
+Use **Set match weeks** or `POST /api/rooms/{roomId}/schedule/weeks` with the same credentials to override the room’s calendar. Send an ordered array of week objects with inclusive `start` and `end` dates and a `playoffs` flag. Each match must fit its stage.
+
+### WPL 2027
+
+The bundled calendar has 20 league matches, an Eliminator and a Final, all at 7:30 PM IST. The league weeks run January 14–15, January 16–22, January 23–29 and January 30–February 3. The playoff week runs February 5–7 with a rest day on February 6. Existing WPL rooms use these dates until the auctioneer saves custom weeks. No fixture import is needed.
+
+Matches 1–11 take place in Vadodara. Matches 12–20 and both playoffs take place in Mumbai.
+
+Edit matches 21 and 22 when the teams are known. The Eliminator starts with `2nd` and `3rd`. The Final starts with `1st` and `ELW` (Eliminator winner). Replace each slot with DC, GG, MI, RCB or UPW to include those teams in the player picker.
+
+### IPL 2027 test schedule
 
 The dummy calendar copies the 2026 month, day, opponent and IST start for each fixture into 2027. Weekdays change because the year changes. The 74 games span 62 dates and 11 calendar weeks. All four playoff pairings are also test data. They do not depend on the results of any room.
 

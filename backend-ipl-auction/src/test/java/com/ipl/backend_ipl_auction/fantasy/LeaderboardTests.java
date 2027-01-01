@@ -1,5 +1,6 @@
 package com.ipl.backend_ipl_auction.fantasy;
 
+import com.ipl.backend_ipl_auction.auction.model.League;
 import com.ipl.backend_ipl_auction.persistence.entity.*;
 import com.ipl.backend_ipl_auction.persistence.repository.*;
 import com.ipl.backend_ipl_auction.auction.service.SquadHistory;
@@ -19,8 +20,43 @@ class LeaderboardTests {
     private final RoomRepository rooms = mock(RoomRepository.class);
     private final RoomStateRepository states = mock(RoomStateRepository.class);
     private final LeaderboardService service = new LeaderboardService(rooms, states,
-            new SquadHistory(mock(TradeOfferRepository.class), mock(ReplacementRepository.class)), mock(WeeklyPickRepository.class));
+            new SquadHistory(mock(TradeOfferRepository.class), mock(ReplacementRepository.class)), mock(WeeklyPickRepository.class),
+            mock(BoosterPlayRepository.class), mock(PlayerRepository.class), new FantasyRuleEngine(1, 2, 25));
     private final UUID matchId = UUID.randomUUID();
+
+    @Test
+    void theSameScorecardIsScoredSeparatelyForEachRoom() throws Exception {
+        var saved = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"data":{"date":"2027-04-01","scorecard":[{
+                  "batting":[{"batsman":{"id":"external","name":"Batter"},"r":0,"4s":0,"6s":0,"dismissal":"bowled"}],
+                  "bowling":[]}]}}
+                """);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) saved.get("data")).put("id", matchId.toString());
+        var report = MatchSyncScheduler.Report.from(saved, false,
+                List.of(new FantasyRuleEngine.PlayerScore("external", "Batter", 0, 0, 0, 0, 999)));
+        var mapping = Map.of("external", "local");
+        for (long id : List.of(1L, 2L)) {
+            var room = new RoomEntity();
+            room.setId(id);
+            room.setRoomCode("room" + id);
+            var team = new TeamEntity();
+            team.setId(id);
+            team.setName("Team");
+            var player = new TeamPlayerEntity();
+            player.setPlayerId("local");
+            player.setPlayerRole("Wicket Keeper");
+            team.getPlayers().add(player);
+            room.getTeams().add(team);
+            var state = new RoomStateEntity();
+            state.setAuctionStatus("ENDED");
+            when(rooms.findByRoomCode(room.getRoomCode())).thenReturn(Optional.of(room));
+            when(states.findByRoom_Id(id)).thenReturn(Optional.of(state));
+            if (id == 1) room.getFantasyRules().put("duck", -5);
+        }
+        assertThat(service.rank(report, "room1", mapping).getFirst().points()).isEqualTo(-5);
+        assertThat(service.rank(report, "room2", mapping).getFirst().points()).isEqualTo(-2);
+        assertThat(report.players().getFirst().points()).isEqualTo(999);
+    }
 
     @Test
     void ranksPurchasedPlayersOnlyAfterAuctionEnds() {
@@ -42,7 +78,7 @@ class LeaderboardTests {
         when(states.findByRoom_Id(1L)).thenReturn(Optional.of(state));
         var report = new MatchSyncScheduler.Report(matchId, "Test", false, true, List.of(
                 new FantasyRuleEngine.PlayerScore("head", "Head", 48, 5, 0, 0, 58),
-                new FantasyRuleEngine.PlayerScore("henry", "Henry", 0, 0, 0, 1, 25)), java.time.Instant.now());
+                new FantasyRuleEngine.PlayerScore("henry", "Henry", 0, 0, 0, 1, 25)), java.time.Instant.now(), League.IPL);
         var ids = Map.of("head", "p1", "henry", "p2");
         assertThat(service.rank(report, "abc", ids)).isEmpty();
         state.setAuctionStatus("ENDED");
@@ -57,18 +93,20 @@ class LeaderboardTests {
         var smtp = new MailProperties();
         smtp.setUsername("from@example.invalid");
         smtp.setPassword("fake");
-        var settings = new MatchSyncScheduler.Settings(matchId, "", "", dir, false);
+        var settings = new MatchSyncScheduler.Settings(matchId, "", "", dir, false, League.IPL);
         var options = new LeaderboardEmail.Options(true, false, "tester@example.invalid", "", Map.of());
         var email = new LeaderboardEmail(options, service, mail, smtp, settings);
-        var pending = new MatchSyncScheduler.Report(matchId, "Test", false, false, List.of(), java.time.Instant.now());
+        var pending = new MatchSyncScheduler.Report(matchId, "Test", false, false, List.of(), java.time.Instant.now(), League.IPL);
         email.onReport(pending);
         verifyNoInteractions(mail);
         var a = subscription("room1", "host@example.invalid", "a@example.invalid");
         var duplicate = subscription("room1", "host@example.invalid", "A@example.invalid");
         var b = subscription("room2", null, "b@example.invalid");
-        when(rooms.findLeaderboardSubscriptions()).thenReturn(List.of(a, duplicate, b));
-        for (long id = 1; id <= 2; id++) {
+        var wpl = subscription("room3", null, "wpl@example.invalid");
+        when(rooms.findLeaderboardSubscriptions()).thenReturn(List.of(a, duplicate, b, wpl));
+        for (long id = 1; id <= 3; id++) {
             var room = new RoomEntity();
+            if (id == 3) room.setLeague(League.WPL);
             room.setId(id);
             var state = new RoomStateEntity();
             state.setAuctionStatus("ENDED");
@@ -81,7 +119,7 @@ class LeaderboardTests {
         }
         var factory = new JavaMailSenderImpl();
         when(mail.createMimeMessage()).thenAnswer(call -> factory.createMimeMessage());
-        var report = new MatchSyncScheduler.Report(matchId, "Test", false, true, List.of(), java.time.Instant.now());
+        var report = new MatchSyncScheduler.Report(matchId, "Test", false, true, List.of(), java.time.Instant.now(), League.IPL);
         email.onReport(report);
         email.onReport(report);
         var messages = org.mockito.ArgumentCaptor.forClass(jakarta.mail.internet.MimeMessage.class);
@@ -115,8 +153,8 @@ class LeaderboardTests {
         var smtp = new MailProperties();
         smtp.setUsername("from@example.invalid");
         smtp.setPassword("fake");
-        var settings = new MatchSyncScheduler.Settings(matchId, "", "sample", dir, false);
-        var report = new MatchSyncScheduler.Report(matchId, "Test", true, false, List.of(), java.time.Instant.now());
+        var settings = new MatchSyncScheduler.Settings(matchId, "", "sample", dir, false, League.IPL);
+        var report = new MatchSyncScheduler.Report(matchId, "Test", true, false, List.of(), java.time.Instant.now(), League.IPL);
         var preview = new LeaderboardEmail.Options(true, false, "to@example.invalid", "", Map.of());
         new LeaderboardEmail(preview, service, mail, smtp, settings).onReport(report);
         verifyNoInteractions(mail);

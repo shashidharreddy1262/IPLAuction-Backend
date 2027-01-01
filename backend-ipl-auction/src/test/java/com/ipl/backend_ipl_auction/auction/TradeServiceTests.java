@@ -9,6 +9,7 @@ import com.ipl.backend_ipl_auction.auction.service.TradeService.*;
 import com.ipl.backend_ipl_auction.auction.service.TradeWindows;
 import com.ipl.backend_ipl_auction.auction.service.SquadHistory;
 import com.ipl.backend_ipl_auction.fantasy.WeeklyPickService;
+import com.ipl.backend_ipl_auction.fantasy.RoomSchedule;
 import com.ipl.backend_ipl_auction.persistence.entity.PlayerEntity;
 import com.ipl.backend_ipl_auction.persistence.repository.*;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,12 +48,14 @@ class TradeServiceTests {
     @Autowired ReplacementRepository replacements;
     @Autowired BidRepository bids;
     @Autowired WeeklyPickRepository picks;
+    @Autowired BoosterPlayRepository boosters;
     @Autowired PlayerRepository players;
     @Autowired RoomRepository rooms;
     @Autowired RoomStateRepository states;
     @Autowired TeamRepository teams;
     @Autowired TeamPlayerRepository purchases;
     @Autowired TradeOfferRepository offers;
+    @Autowired TradeWindowNoticeRepository notices;
     @Autowired PlatformTransactionManager manager;
     private AuctionRoomService auction;
     private TradeService trades;
@@ -64,7 +67,7 @@ class TradeServiceTests {
     private void restart() {
         auction = new AuctionRoomService(players, rooms, states, teams, purchases, bids, new TransactionTemplate(manager));
         trades = new TradeService(auction, offers, purchases, new TransactionTemplate(manager),
-                new TradeWindows(fixtures, rooms, 2027, clock), event -> {});
+                new TradeWindows(fixtures, rooms, notices, 2027, clock), event -> {});
     }
 
     private AuctionRoomService.CreatedRoom createLegacyRoom() {
@@ -112,6 +115,54 @@ class TradeServiceTests {
         assertThat(window.intervals()).hasSize(2);
         assertThat(window.opensAt()).isEqualTo("2027-03-15T12:00:00Z");
         assertThat(window.intervals().getLast().closesAt()).isEqualTo("2027-03-18T12:00:00Z");
+    }
+
+    @Test
+    void auctioneerCanAppendAnAdjacentWindowWithoutChangingTheActiveWindow() {
+        auction.endAuction(room, "host");
+        var entity = rooms.findByRoomCode(room).orElseThrow();
+        entity.setTradeSetupPending(true);
+        rooms.save(entity);
+        var start = LocalDateTime.parse("2027-03-15T17:30");
+        var end = start.plusDays(1);
+        trades.scheduleTrading(room, "host", new TradeWindows.Schedule(start, end, null, null));
+        var first = trades.list(room, "a").window().intervals().getFirst();
+        var second = new TradeWindows.Schedule(null, null, end, end.plusDays(1));
+        assertThatThrownBy(() -> trades.scheduleTrading(room, "a", second))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> trades.scheduleTrading(room, "host",
+                new TradeWindows.Schedule(start, end, end, end.plusDays(1)))).hasMessageContaining("already");
+        assertThatThrownBy(() -> trades.scheduleTrading(room, "host",
+                new TradeWindows.Schedule(null, null, end.minusMinutes(1), end.plusDays(1))))
+                .hasMessageContaining("overlap");
+        trades.scheduleTrading(room, "host", second);
+        var window = trades.list(room, "a").window();
+        assertThat(window.phase()).isEqualTo(TradeWindows.Phase.FIRST_WINDOW);
+        assertThat(window.intervals()).hasSize(2);
+        assertThat(window.intervals().getFirst()).isEqualTo(first);
+        assertThat(window.intervals().getLast().opensAt()).isEqualTo(first.closesAt());
+        assertThatThrownBy(() -> trades.scheduleTrading(room, "host",
+                new TradeWindows.Schedule(null, null, end.plusDays(1), end.plusDays(2))))
+                .hasMessageContaining("already");
+    }
+
+    @Test
+    void existingRoomCanAddASecondWindowAfterTheFirstCloses() {
+        auction.endAuction(room, "host");
+        var entity = rooms.findByRoomCode(room).orElseThrow();
+        entity.setTradeOpensAt(Instant.parse("2027-03-01T08:00:00Z"));
+        entity.setTradeClosesAt(Instant.parse("2027-03-10T18:00:00Z"));
+        rooms.save(entity);
+        var start = LocalDateTime.parse("2027-03-15T17:30");
+        assertThatThrownBy(() -> trades.scheduleTrading(room, "host",
+                new TradeWindows.Schedule(null, null, start.minusDays(1), start))).hasMessageContaining("future");
+        trades.scheduleTrading(room, "host", new TradeWindows.Schedule(null, null, start, start.plusDays(1)));
+        restart();
+        results(auction, room, "phone", "Bunty", Role.PARTICIPANT);
+        var window = trades.list(room, "phone").window();
+        assertThat(window.phase()).isEqualTo(TradeWindows.Phase.SECOND_WINDOW);
+        assertThat(window.intervals()).hasSize(2);
+        assertThat(window.intervals().getFirst().closesAt()).isEqualTo("2027-03-10T18:00:00Z");
     }
 
     @Test
@@ -218,7 +269,8 @@ class TradeServiceTests {
         var team = state.getTeams().get(bunty.teamId());
         assertThat(team.getPurseRemaining()).isEqualTo(117);
         assertThat(team.getPlayers()).extracting("id").containsExactlyInAnyOrder("head", "extra");
-        var weekly = new WeeklyPickService(auction, picks);
+        var weekly = new WeeklyPickService(auction, picks, boosters, replacements, new TransactionTemplate(manager),
+                new RoomSchedule(rooms, fixtures, boosters, picks, 2027));
         var week = weekly.schedule(room, "phone", null).currentWeek();
         var selection = new WeeklyPickService.Selection(week, "head", "extra");
         assertThat(weekly.schedule(room, "phone", selection).selections()).containsExactly(selection);
@@ -419,7 +471,7 @@ class TradeServiceTests {
         trades.settleExpired();
         assertThat(offers.findById(id).orElseThrow().getStatus()).isEqualTo(PENDING);
         var missing = new TradeService(auction, offers, purchases, new TransactionTemplate(manager),
-                new TradeWindows(fixtures, rooms, 2099, clock), event -> {});
+                new TradeWindows(fixtures, rooms, notices, 2099, clock), event -> {});
         assertThatThrownBy(() -> missing.propose(room, "a", proposal)).hasMessageContaining("closed");
         assertThatThrownBy(() -> missing.decide(room, "b", new Decision(id, Action.ACCEPT)))
                 .hasMessageContaining("closed");
