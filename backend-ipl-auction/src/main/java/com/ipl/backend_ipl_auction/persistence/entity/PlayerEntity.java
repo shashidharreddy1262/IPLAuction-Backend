@@ -9,6 +9,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Data;
 
+import java.math.BigDecimal;
+
 @Entity
 @Table(name = "players")
 @Data
@@ -26,6 +28,16 @@ public class PlayerEntity {
     private String country;
 
     private double basePriceCr;
+
+    // Unversioned rows remain addressable by saved rooms after importing a new season.
+    private Integer season;
+
+    @Column(name = "set_position")
+    private Integer setPosition;
+
+    /** IPL salary or winning bid, separate from this app's opening bid. */
+    @Column(name = "contract_price_cr", precision = 6, scale = 2)
+    private BigDecimal contractPriceCr;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)

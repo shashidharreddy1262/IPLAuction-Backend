@@ -4,14 +4,43 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="7a156db2-a3af-4266-bb37-306b353c9222" name="Changes" comment="docker image">
+    <list default="true" id="7a156db2-a3af-4266-bb37-306b353c9222" name="Changes" comment="ipl2027-change2">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/model/Team.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/model/Team.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/FANTASY.md" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/FANTASY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/FRONTEND-RESUME-ROOM.md" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/FRONTEND-RESUME-ROOM.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/dto/AuctionStateDto.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/dto/AuctionStateDto.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/dto/CreateRoomRequest.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/dto/CreateRoomRequest.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/dto/PlayerResultDto.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/dto/PlayerResultDto.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/dto/RoomResultsDto.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/dto/RoomResultsDto.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/model/AuctionRoomState.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/model/AuctionRoomState.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/service/AuctionRoomService.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/service/AuctionRoomService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/service/PlayerManagementService.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/service/PlayerManagementService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/service/SquadHistory.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/service/SquadHistory.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/service/TradeService.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/service/TradeService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/service/TradeWindows.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/service/TradeWindows.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/FantasyRuleEngine.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/FantasyRuleEngine.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/FixtureController.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/FixtureController.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/LeaderboardController.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/LeaderboardController.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/LeaderboardEmail.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/LeaderboardEmail.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/LeaderboardService.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/LeaderboardService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/MatchSyncScheduler.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/MatchSyncScheduler.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/ProviderPoints.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/ProviderPoints.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/WeeklyPickService.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/fantasy/WeeklyPickService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/entity/ReplacementEntity.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/entity/ReplacementEntity.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/entity/RoomEntity.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/entity/RoomEntity.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/repository/TeamPlayerRepository.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/repository/TeamPlayerRepository.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/repository/TeamRepository.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/repository/TeamRepository.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/entity/TeamPlayerEntity.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/entity/TeamPlayerEntity.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/repository/RoomRepository.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/repository/RoomRepository.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/repository/WeeklyPickRepository.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/repository/WeeklyPickRepository.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/rest/RoomRestController.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/rest/RoomRestController.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/resources/application.properties" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/resources/application.properties" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/auction/AuctionResumeTests.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/auction/AuctionResumeTests.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/auction/PlayerCatalogTests.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/auction/PlayerCatalogTests.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/auction/TradeServiceTests.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/auction/TradeServiceTests.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/fantasy/AuctionSeasonTests.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/fantasy/AuctionSeasonTests.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/fantasy/FixtureControllerTests.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/fantasy/FixtureControllerTests.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/fantasy/LeaderboardControllerTests.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/fantasy/LeaderboardControllerTests.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/fantasy/LeaderboardTests.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/fantasy/LeaderboardTests.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/fantasy/MatchSyncSchedulerTests.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/fantasy/MatchSyncSchedulerTests.java" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -21,6 +50,18 @@
   <component name="Git.Settings">
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
   </component>
+  <component name="GitHubPullRequestSearchHistory">{
+  &quot;lastFilter&quot;: {
+    &quot;state&quot;: &quot;OPEN&quot;,
+    &quot;assignee&quot;: &quot;shashidharreddy1262&quot;
+  }
+}</component>
+  <component name="GithubPullRequestsUISettings">{
+  &quot;selectedUrlAndAccountId&quot;: {
+    &quot;url&quot;: &quot;https://github.com/shashidharreddy1262/IPLAuction-Backend.git&quot;,
+    &quot;accountId&quot;: &quot;bcb8dff8-d4d1-4d1e-9f84-2cfe1b7ba504&quot;
+  }
+}</component>
   <component name="MavenImportPreferences">
     <option name="generalSettings">
       <MavenGeneralSettings>
@@ -53,9 +94,11 @@
     "RunOnceActivity.MCP Project settings loaded": "true",
     "RunOnceActivity.ShowReadmeOnStart": "true",
     "RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252": "true",
+    "RunOnceActivity.git.unshallow": "true",
     "RunOnceActivity.typescript.service.memoryLimit.init": "true",
     "Spring Boot.BackendIplAuctionApplication.executor": "Run",
-    "git-widget-placeholder": "master",
+    "codeWithMe.voiceChat.enabledByDefault": "false",
+    "git-widget-placeholder": "ipl2027-changes",
     "kotlin-language-version-configured": "true",
     "last_opened_file_path": "C:/Users/Harsha/Downloads/backend-ipl-auction",
     "node.js.detected.package.eslint": "true",
@@ -63,7 +106,11 @@
     "node.js.selected.package.eslint": "(autodetect)",
     "node.js.selected.package.tslint": "(autodetect)",
     "nodejs_package_manager_path": "npm",
-    "settings.editor.selected.configurable": "editor.preferences.completion",
+    "project.structure.last.edited": "Project",
+    "project.structure.proportion": "0.0",
+    "project.structure.side.proportion": "0.0",
+    "run.code.analysis.last.selected.profile": "pProject Default",
+    "settings.editor.selected.configurable": "preferences.pluginManager",
     "vue.rearranger.settings.migration": "true"
   }
 }]]></component>
@@ -118,7 +165,23 @@
       <option name="project" value="LOCAL" />
       <updated>1773490887400</updated>
     </task>
-    <option name="localTasksCounter" value="4" />
+    <task id="LOCAL-00004" summary="ipl2027-change1">
+      <option name="closed" value="true" />
+      <created>1798316847603</created>
+      <option name="number" value="00004" />
+      <option name="presentableId" value="LOCAL-00004" />
+      <option name="project" value="LOCAL" />
+      <updated>1798316847603</updated>
+    </task>
+    <task id="LOCAL-00005" summary="ipl2027-change2">
+      <option name="closed" value="true" />
+      <created>1798399446293</created>
+      <option name="number" value="00005" />
+      <option name="presentableId" value="LOCAL-00005" />
+      <option name="project" value="LOCAL" />
+      <updated>1798399446293</updated>
+    </task>
+    <option name="localTasksCounter" value="6" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -128,6 +191,19 @@
     <MESSAGE value="Backend Code" />
     <MESSAGE value="removed port" />
     <MESSAGE value="docker image" />
-    <option name="LAST_COMMIT_MESSAGE" value="docker image" />
+    <MESSAGE value="ipl2027-change1" />
+    <MESSAGE value="ipl2027-change2" />
+    <option name="LAST_COMMIT_MESSAGE" value="ipl2027-change2" />
+  </component>
+  <component name="XDebuggerManager">
+    <breakpoint-manager>
+      <breakpoints>
+        <line-breakpoint enabled="true" type="java-line">
+          <url>file://$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/config/CorsConfig.java</url>
+          <line>15</line>
+          <option name="timeStamp" value="1" />
+        </line-breakpoint>
+      </breakpoints>
+    </breakpoint-manager>
   </component>
 </project>

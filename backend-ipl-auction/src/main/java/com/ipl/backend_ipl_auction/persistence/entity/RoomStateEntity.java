@@ -1,7 +1,12 @@
 package com.ipl.backend_ipl_auction.persistence.entity;
 
+import com.ipl.backend_ipl_auction.auction.model.Player;
 import jakarta.persistence.*;
 import lombok.Data;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.util.Map;
 
 /**
  * Persisted snapshot of live auction state for a room.
@@ -32,6 +37,10 @@ public class RoomStateEntity {
     @Column(name = "current_player_id", length = 50)
     private String currentPlayerId;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "player_overrides")
+    private Map<String, Player> playerOverrides;
+
     /** JSON array of player ids still available in this room, e.g. ["p1","p2"] */
     @Column(name = "available_player_ids", columnDefinition = "TEXT")
     private String availablePlayerIdsJson;
@@ -39,4 +48,7 @@ public class RoomStateEntity {
     /** JSON array of player ids marked unsold in this room */
     @Column(name = "unsold_player_ids", columnDefinition = "TEXT")
     private String unsoldPlayerIdsJson;
+
+    @Column(name = "reauction_player_ids", columnDefinition = "TEXT")
+    private String reauctionPlayerIds;
 }

@@ -6,6 +6,7 @@ import lombok.Data;
 public class PlaceBidMessage {
     private String roomId;
     private Long teamId;
+    private String playerId;
     private double bidAmount;
 }
 
