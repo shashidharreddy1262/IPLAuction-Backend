@@ -18,7 +18,8 @@ Deploy the backend and React client together. Use HTTPS in deployment. Keep each
 5. Choose **Pause auction** to stop bids. Closing a tab leaves the auction status unchanged. The server saves accepted actions, including the current player, leading bid, squads, budgets and remaining pool. A running room can still receive bids while the auctioneer is away.
 6. Sign in with the same Google account on any device. In **My rooms**, auctioneers choose **Resume** and participants choose **Join**. Only the auctioneer can resume a paused auction. Close the previous tab first. After a network failure, allow time for the previous connection to expire.
 7. Finish the active lot and meet each squad minimum before choosing **End auction**. This action is final and returns everyone home. Choose **Leaderboard** or **Team management** to open a separate entry page with the room ID filled in. To return later, enter the ID on that page or select a completed room under **My rooms**.
-8. For a new room, the auctioneer opens **Team management → Trading window**, sets one or two windows in IST and selects **Publish trading dates**. Published dates are final. If only one window was published, use **Add second window** before or after it closes, then **Publish second window**.
+8. After the auction, the auctioneer opens **Team management → Trading window** and sets the dates in IST. Use **Add another window** for each additional date range, then **Publish trading dates**. Published dates are final. Choose **Add trading window** to schedule more at any time.
+
 
 ## Upgrading existing rooms
 
@@ -79,29 +80,23 @@ For an auction that has not ended, restore any missing pool or current player re
 
 ## Trading windows
 
-New rooms report `AWAITING_SETUP` and reject offers until the auctioneer publishes a schedule and a window opens. After joining the ended room with `results: true`, the auctioneer sends `/app/rooms/{roomId}/schedule-trading`. Use local times in Asia/Kolkata without an offset. Omit both second-window fields to publish just the first window.
+New rooms report `AWAITING_SETUP` until the auctioneer publishes dates. After joining the ended room with `results: true`, the auctioneer sends one or more new windows to `/app/rooms/{roomId}/schedule-trading`. Use local times in Asia/Kolkata without an offset.
 
 ```json
 {
-  "tradeOpensAt": "2027-03-15T09:00",
-  "tradeClosesAt": "2027-03-27T18:00",
-  "secondTradeOpensAt": "2027-04-25T19:00",
-  "secondTradeClosesAt": "2027-04-25T19:30"
+  "windows": [
+    {"opensAt": "2027-03-15T09:00", "closesAt": "2027-03-27T18:00"},
+    {"opensAt": "2027-04-25T19:00", "closesAt": "2027-04-25T19:30"},
+    {"opensAt": "2027-05-02T10:00", "closesAt": "2027-05-03T18:00"}
+  ]
 }
 ```
 
-When `window.intervals` contains exactly one entry, the auctioneer can send a second request to the same destination with only these fields, even in phase `CLOSED`.
+Send only new windows in chronological order, even when the last window has closed. Each window must open at or after the previous closing time and close in the future after it opens. Opening is inclusive and closing is exclusive. The server validates the entire request before appending it. An invalid window rejects the batch. There is no fixed window count.
 
-```json
-{
-  "secondTradeOpensAt": "2027-04-25T19:00",
-  "secondTradeClosesAt": "2027-04-25T19:30"
-}
-```
+The trade board reports all published dates in `window.intervals`. The phase is `SCHEDULED` with the next `opensAt` between windows. During a window, `closesAt` is set and the phase is `FIRST_WINDOW`, `SECOND_WINDOW` or `OPEN` for later windows. After the final published window the phase is `CLOSED`. The client refreshes at the next boundary.
 
-Each newly published window must close in the future and after its opening time. The second can start at or after the first closes. Opening is inclusive and closing is exclusive. Published windows cannot be edited and the room allows at most two.
-
-The trade board reports the published dates in `window.intervals`. The phase is `SCHEDULED` with the next `opensAt`, `FIRST_WINDOW` or `SECOND_WINDOW` with `closesAt`, then `CLOSED`. The client displays these instants in IST and refreshes at the next boundary. Existing rooms retain their dates.
+Hibernate update creates `room_trade_windows` at startup. For manually managed MySQL apply [room-trade-windows.sql](src/main/resources/db/room-trade-windows.sql) before starting the updated server. Deploy the backend before the frontend. Existing rooms retain their dates. When a window is appended, the server copies the original dates into the new table without sending their notifications again. Older clients can still use the original `tradeOpensAt` and `tradeClosesAt` fields and the optional `secondTradeOpensAt` and `secondTradeClosesAt` pair. Do not combine those fields with `windows`.
 
 Publishing a window queues one opening email per participating team in the same database transaction. The header shows the next opening or active closing time. Announcements include the room link and closing time in IST. The sender uses each participant’s Google address, falling back to their saved leaderboard contact for older accounts. The leaderboard subscription checkbox applies only to match reports.
 
@@ -168,3 +163,5 @@ Hibernate update creates auction_bids, weekly_picks, player_replacements and the
 For single-use cards, Hibernate update creates `booster_plays` and nullable country columns on purchases and replacements. On manually managed MySQL schemas, apply `src/main/resources/db/booster-cards.sql` once after `auction-season.sql`. Deploy the backend before the updated frontend. See `FANTASY.md` for the private picks messages and scoring rules.
 
 For room schedules and match-specific boosters, Hibernate update adds `room_fixtures`, `booster_plays.match_number` and `booster_plays.match_starts_at`. Manually managed schemas need `src/main/resources/db/room-fixtures-and-boosters.sql` once after `booster-cards.sql`. Fetch `GET /api/rooms/{roomId}/schedule` for both the schedule and card picker. A season card requires a future `matchNumber` from the chosen week. Refresh picks and fixtures when `/topic/room/{roomId}/fixtures` changes.
+
+The schedule response includes `deadlines`. To update them, the signed-in auctioneer sends `{"captainMinutes":60,"boosterMinutes":60}` to `POST /api/rooms/{roomId}/schedule/deadlines` with the same credentials and `X-Auction-Session` header as a schedule edit. These nonnegative minute offsets apply to the week's first fixture and the card's chosen fixture respectively. Save captain picks and boosters independently so a closed captain deadline cannot block a later match. Hibernate update adds nullable `rooms.captain_lock_minutes` and `rooms.booster_lock_minutes`. Manually managed schemas need `src/main/resources/db/room-pick-deadlines.sql` once. Existing rooms default to 60 minutes for both settings.

@@ -78,13 +78,10 @@ public class WeeklyPickService {
                 var card = selection.booster();
                 var squad = state.getTeams().get(team).getPlayers();
                 boolean savePair = selection.captainId() != null || selection.viceCaptainId() != null;
-                if (savePair || card == null) {
-                    var ids = squad.stream().map(Player::getId).toList();
-                    if (selection.captainId() == null || selection.viceCaptainId() == null
-                            || !ids.contains(selection.captainId()) || !ids.contains(selection.viceCaptainId())
-                            || selection.captainId().equals(selection.viceCaptainId())) {
-                        throw new IllegalArgumentException("Choose two different players from your own squad.");
-                    }
+                var pair = squad.stream().filter(p -> p.getId().equals(selection.captainId())
+                        || p.getId().equals(selection.viceCaptainId())).toList();
+                if ((savePair || card == null) && pair.size() != 2) {
+                    throw new IllegalArgumentException("Choose two different players from your own squad.");
                 }
                 if (card == null && selection.matchNumber() != null) {
                     throw new IllegalArgumentException("Choose a booster for the selected match.");
@@ -93,17 +90,20 @@ public class WeeklyPickService {
                 // Commit both choices under the room lock. A retry cannot change a card's activation time.
                 try {
                     transactions.executeWithoutResult(tx -> {
-                        if (!weeks.equals(calendar.lockWeeks(state.getRoomId()))) {
+                        var locked = calendar.lockSchedule(state.getRoomId());
+                        if (!weeks.equals(locked.weeks())) {
                             throw new IllegalArgumentException("The match weeks changed. Refresh and choose the new week.");
                         }
-                        if (card != null) calendar.reserve(state.getRoomId(), team, card, selection.matchNumber(), start);
+                        Instant savedAt = calendar.now();
+                        if (savePair) calendar.checkCaptains(locked, start, pair, savedAt);
+                        if (card != null) calendar.reserve(locked, team, squad, card, selection.matchNumber(), start, savedAt);
                         if (savePair) {
                             var pick = new WeeklyPickEntity();
                             pick.setWeekStart(start);
                             pick.setTeamId(team);
                             pick.setCaptainId(selection.captainId());
                             pick.setViceCaptainId(selection.viceCaptainId());
-                            pick.setEffectiveAt(now);
+                            pick.setEffectiveAt(savedAt);
                             picks.save(pick);
                         }
                     });

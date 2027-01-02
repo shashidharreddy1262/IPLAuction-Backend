@@ -130,7 +130,7 @@ public class TradeService {
             var ids = involved(offer);
             for (var existing : offers.findByRoomCodeAndStatus(seat.room(), Status.PENDING)) {
                 if (involved(existing).equals(ids)) {
-                    throw new IllegalStateException("This swap already has a pending offer.");
+                    throw new IllegalStateException("This trade already has a pending offer.");
                 }
             }
             var saved = offers.save(offer);

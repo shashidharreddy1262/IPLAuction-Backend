@@ -30,7 +30,16 @@ public class FixtureController {
         }
     }
 
-    public record SeasonSchedule(int season, String timeZone, List<Match> matches, List<RoomWeek> weeks) {}
+    public record PickDeadlines(Integer captainMinutes, Integer boosterMinutes) {
+        static final PickDeadlines DEFAULT = new PickDeadlines(60, 60);
+    }
+
+    public record SeasonSchedule(int season, String timeZone, List<Match> matches, List<RoomWeek> weeks,
+                                 PickDeadlines deadlines) {
+        public SeasonSchedule(int season, String timeZone, List<Match> matches, List<RoomWeek> weeks) {
+            this(season, timeZone, matches, weeks, PickDeadlines.DEFAULT);
+        }
+    }
 
     static SeasonSchedule baseline(IplFixtureRepository fixtures, int season, League league) {
         if (league == League.WPL) {

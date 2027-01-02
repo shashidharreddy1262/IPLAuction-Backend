@@ -40,6 +40,13 @@ public class RoomScheduleController {
         return update(roomId, key, session, subject -> calendar.saveWeeks(roomId, subject, weeks));
     }
 
+    @PostMapping("/deadlines")
+    @CrossOrigin(origins = "${auction.frontend-origin:http://localhost:5173}", allowCredentials = "true")
+    public ResponseEntity<?> saveDeadlines(@PathVariable String roomId, @RequestHeader("X-Auction-Session") String key,
+                                           HttpSession session, @RequestBody FixtureController.PickDeadlines deadlines) {
+        return update(roomId, key, session, subject -> calendar.saveDeadlines(roomId, subject, deadlines));
+    }
+
     private ResponseEntity<?> update(String roomId, String key, HttpSession session,
                                      Function<String, FixtureController.SeasonSchedule> save) {
         try {

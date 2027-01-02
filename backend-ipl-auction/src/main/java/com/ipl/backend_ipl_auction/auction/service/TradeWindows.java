@@ -1,6 +1,7 @@
 package com.ipl.backend_ipl_auction.auction.service;
 
 import com.ipl.backend_ipl_auction.persistence.entity.RoomEntity;
+import com.ipl.backend_ipl_auction.persistence.entity.RoomTradeWindow;
 import com.ipl.backend_ipl_auction.persistence.entity.TradeWindowNotice;
 import com.ipl.backend_ipl_auction.persistence.repository.IplFixtureRepository;
 import com.ipl.backend_ipl_auction.persistence.repository.RoomRepository;
@@ -13,6 +14,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 
@@ -45,17 +47,45 @@ public class TradeWindows {
     }
 
     public enum Phase {
-        AWAITING_SETUP, SCHEDULED, FIRST_WINDOW, SECOND_WINDOW, CLOSED,
+        AWAITING_SETUP, SCHEDULED, FIRST_WINDOW, SECOND_WINDOW, OPEN, CLOSED,
         PRE_SEASON, WAITING, CONFIRM_FINISH, MID_SEASON, NO_SCHEDULE
     }
 
-    public record Schedule(LocalDateTime tradeOpensAt, LocalDateTime tradeClosesAt,
-                           LocalDateTime secondTradeOpensAt, LocalDateTime secondTradeClosesAt) {}
+    public record Dates(LocalDateTime opensAt, LocalDateTime closesAt) {}
 
-    public record Interval(Instant opensAt, Instant closesAt) {}
+    // Keep accepting the original two-pair request from already-open clients.
+    public record Schedule(LocalDateTime tradeOpensAt, LocalDateTime tradeClosesAt,
+                           LocalDateTime secondTradeOpensAt, LocalDateTime secondTradeClosesAt,
+                           List<Dates> windows) {
+        public Schedule(LocalDateTime start, LocalDateTime end, LocalDateTime secondStart, LocalDateTime secondEnd) {
+            this(start, end, secondStart, secondEnd, null);
+        }
+
+        public Schedule(List<Dates> windows) {
+            this(null, null, null, null, windows);
+        }
+
+        List<Dates> additions(int published) {
+            boolean first = tradeOpensAt != null || tradeClosesAt != null;
+            boolean second = secondTradeOpensAt != null || secondTradeClosesAt != null;
+            if (windows != null) {
+                if (first || second || windows.isEmpty()) {
+                    throw new IllegalArgumentException("Provide only the new trading windows.");
+                }
+                return windows;
+            }
+            if (published > 0 && first) {
+                throw new IllegalStateException("These trading dates are already published.");
+            }
+            var dates = new ArrayList<Dates>();
+            if (published == 0) dates.add(new Dates(tradeOpensAt, tradeClosesAt));
+            if (second || published > 0) dates.add(new Dates(secondTradeOpensAt, secondTradeClosesAt));
+            return dates;
+        }
+    }
 
     public record Window(Phase phase, Instant closesAt, Instant match35Start, Instant match36Start,
-                         Instant opensAt, List<Interval> intervals) {
+                         Instant opensAt, List<RoomTradeWindow> intervals) {
         Window(Phase phase, Instant closesAt, Instant match35Start, Instant match36Start) {
             this(phase, closesAt, match35Start, match36Start, null, List.of());
         }
@@ -67,54 +97,52 @@ public class TradeWindows {
 
     void configure(String roomId, Schedule schedule, Instant now) {
         var room = rooms.lockByRoomCode(roomId).orElseThrow();
-        if (room.getSecondTradeOpensAt() != null || room.getSecondTradeClosesAt() != null) {
-            throw new IllegalStateException("Both trading windows are already published.");
+        var existing = published(room);
+        if (existing.isEmpty() && !Boolean.TRUE.equals(room.getTradeSetupPending())) {
+            throw new IllegalStateException("This room uses fixture-based trading dates.");
         }
-        if (room.getTradeOpensAt() != null && room.getTradeClosesAt() != null) {
-            if (schedule.tradeOpensAt() != null || schedule.tradeClosesAt() != null) {
-                throw new IllegalStateException("The first trading window is already published. Only add the second window.");
+
+        Instant previousClose = existing.isEmpty() ? null : existing.getLast().closesAt();
+        var additions = new ArrayList<RoomTradeWindow>();
+        for (var dates : schedule.additions(existing.size())) {
+            int number = existing.size() + additions.size() + 1;
+            String label = switch (number) {
+                case 1 -> "the first window";
+                case 2 -> "the second window";
+                default -> "window " + number;
+            };
+            if (dates == null || dates.opensAt() == null || dates.closesAt() == null) {
+                throw new IllegalArgumentException("Set the opening and closing times for " + label + ".");
             }
-            setSecondWindow(room, schedule, room.getTradeClosesAt(), now);
-            rooms.save(room);
-            return;
+            var start = dates.opensAt().atZone(INDIA).toInstant();
+            var end = dates.closesAt().atZone(INDIA).toInstant();
+            if (!start.isBefore(end)) {
+                throw new IllegalArgumentException("Window " + number + " must close after it opens.");
+            }
+            if (!end.isAfter(now)) {
+                throw new IllegalArgumentException("Choose a future closing time for " + label + ".");
+            }
+            if (previousClose != null && start.isBefore(previousClose)) {
+                throw new IllegalArgumentException("Schedule " + label + " after the previous window, without overlap.");
+            }
+            additions.add(new RoomTradeWindow(start, end));
+            previousClose = end;
         }
-        if (!Boolean.TRUE.equals(room.getTradeSetupPending()) || room.getTradeOpensAt() != null) {
-            throw new IllegalStateException("This room already has a trading schedule.");
-        }
-        var start = schedule.tradeOpensAt();
-        var end = schedule.tradeClosesAt();
-        if (start == null || end == null) {
-            throw new IllegalArgumentException("Set the opening and closing times for trading.");
-        }
-        if (!start.isBefore(end)) {
-            throw new IllegalArgumentException("The first trade window must close after it opens.");
-        }
-        if (!end.atZone(INDIA).toInstant().isAfter(now)) {
-            throw new IllegalArgumentException("Choose a future closing time for the first trade window.");
-        }
-        if (schedule.secondTradeOpensAt() != null || schedule.secondTradeClosesAt() != null) {
-            setSecondWindow(room, schedule, end.atZone(INDIA).toInstant(), now);
-        }
-        room.setTradeOpensAt(start.atZone(INDIA).toInstant());
-        room.setTradeClosesAt(end.atZone(INDIA).toInstant());
+
+        // Copy old dates only on the first append. Never requeue their opening emails.
+        if (room.getTradeWindows().isEmpty()) room.getTradeWindows().addAll(existing);
+        room.getTradeWindows().addAll(additions);
         room.setTradeSetupPending(false);
-        queueOpening(room, room.getTradeOpensAt(), room.getTradeClosesAt());
+        additions.forEach(interval -> queueOpening(room, interval.opensAt(), interval.closesAt()));
         rooms.save(room);
     }
 
-    private void setSecondWindow(RoomEntity room, Schedule schedule, Instant firstClose, Instant now) {
-        var start = schedule.secondTradeOpensAt();
-        var end = schedule.secondTradeClosesAt();
-        if (start == null || end == null || !start.isBefore(end)
-                || start.atZone(INDIA).toInstant().isBefore(firstClose)) {
-            throw new IllegalArgumentException("Choose a second trade window after the first, without overlap.");
-        }
-        if (!end.atZone(INDIA).toInstant().isAfter(now)) {
-            throw new IllegalArgumentException("Choose a future closing time for the second trade window.");
-        }
-        room.setSecondTradeOpensAt(start.atZone(INDIA).toInstant());
-        room.setSecondTradeClosesAt(end.atZone(INDIA).toInstant());
-        queueOpening(room, room.getSecondTradeOpensAt(), room.getSecondTradeClosesAt());
+    private List<RoomTradeWindow> published(RoomEntity room) {
+        if (!room.getTradeWindows().isEmpty()) return List.copyOf(room.getTradeWindows());
+        if (room.getTradeOpensAt() == null) return List.of();
+        var first = new RoomTradeWindow(room.getTradeOpensAt(), room.getTradeClosesAt());
+        if (room.getSecondTradeOpensAt() == null) return List.of(first);
+        return List.of(first, new RoomTradeWindow(room.getSecondTradeOpensAt(), room.getSecondTradeClosesAt()));
     }
 
     private void queueOpening(RoomEntity room, Instant opensAt, Instant closesAt) {
@@ -122,16 +150,18 @@ public class TradeWindows {
                 .map(team -> new TradeWindowNotice(team.getId(), opensAt, closesAt)).toList());
     }
 
-    private Window configured(RoomEntity room, Instant now) {
-        var first = new Interval(room.getTradeOpensAt(), room.getTradeClosesAt());
-        var intervals = room.getSecondTradeOpensAt() == null ? List.of(first)
-                : List.of(first, new Interval(room.getSecondTradeOpensAt(), room.getSecondTradeClosesAt()));
-        for (var interval : intervals) {
+    private Window configured(List<RoomTradeWindow> intervals, Instant now) {
+        for (int index = 0; index < intervals.size(); index++) {
+            var interval = intervals.get(index);
             if (now.isBefore(interval.opensAt())) {
                 return new Window(Phase.SCHEDULED, null, null, null, interval.opensAt(), intervals);
             }
             if (now.isBefore(interval.closesAt())) {
-                var phase = interval.equals(first) ? Phase.FIRST_WINDOW : Phase.SECOND_WINDOW;
+                var phase = switch (index) {
+                    case 0 -> Phase.FIRST_WINDOW;
+                    case 1 -> Phase.SECOND_WINDOW;
+                    default -> Phase.OPEN;
+                };
                 return new Window(phase, interval.closesAt(), null, null, interval.opensAt(), intervals);
             }
         }
@@ -139,8 +169,9 @@ public class TradeWindows {
     }
 
     Window current(String room, Instant now) {
-        var entity = rooms.findWithFixturesByRoomCode(room).orElseThrow();
-        if (entity.getTradeOpensAt() != null) return configured(entity, now);
+        var entity = rooms.findWithTradeWindowsByRoomCode(room).orElseThrow();
+        var intervals = published(entity);
+        if (!intervals.isEmpty()) return configured(intervals, now);
         if (Boolean.TRUE.equals(entity.getTradeSetupPending())) {
             return new Window(Phase.AWAITING_SETUP, null, null, null);
         }
@@ -149,7 +180,7 @@ public class TradeWindows {
         for (var match : fixtures.findBySeasonAndMatchNumberIn(season, List.of(1, 35, 36))) {
             times.put(match.getMatchNumber(), match.getStartsAtIst().atZone(INDIA).toInstant());
         }
-        entity.getFixtures().forEach((number, match) -> {
+        rooms.findWithFixturesByRoomCode(room).orElseThrow().getFixtures().forEach((number, match) -> {
             if (match.season() == season) times.put(number, match.startsAtIst().atZone(INDIA).toInstant());
         });
         Instant first = times.get(1), start = times.get(35), end = times.get(36);

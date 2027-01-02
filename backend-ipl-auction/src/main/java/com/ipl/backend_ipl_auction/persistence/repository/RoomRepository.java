@@ -21,6 +21,9 @@ public interface RoomRepository extends JpaRepository<RoomEntity, Long> {
     @EntityGraph(attributePaths = "fixtures")
     Optional<RoomEntity> findWithFixturesByRoomCode(String roomCode);
 
+    @EntityGraph(attributePaths = "tradeWindows")
+    Optional<RoomEntity> findWithTradeWindowsByRoomCode(String roomCode);
+
     @EntityGraph(attributePaths = "weeks")
     Optional<RoomEntity> findWithWeeksByRoomCode(String roomCode);
 
