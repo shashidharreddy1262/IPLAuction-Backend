@@ -65,7 +65,13 @@ class GoogleSessionTests {
         var account = new GoogleAccount("subject", "team@example.invalid");
         when(identity.verify("credential", challenge.nonce())).thenReturn(account);
         var body = new GoogleAuthController.Credential("credential");
-        assertThat(controller.signIn(new MockHttpServletRequest(), body).getStatusCode().value()).isEqualTo(401);
+        var missing = controller.signIn(new MockHttpServletRequest(), body);
+        assertThat(missing.getStatusCode().value()).isEqualTo(401);
+        assertThat(missing.getBody()).isEqualTo("SESSION_MISSING");
+        when(identity.verify("invalid", challenge.nonce())).thenThrow(new IllegalArgumentException());
+        var rejected = controller.signIn(request, new GoogleAuthController.Credential("invalid"));
+        assertThat(rejected.getStatusCode().value()).isEqualTo(401);
+        assertThat(rejected.getBody()).isNull();
         assertThat(controller.signIn(request, body).getStatusCode().value()).isEqualTo(200);
         assertThat(session.getId()).isNotEqualTo(before);
         var profile = controller.session(request).getBody();
