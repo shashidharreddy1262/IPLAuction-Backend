@@ -67,10 +67,19 @@ public class RoomEntity {
     private Instant midseasonOpenedAt;
     // Null distinguishes older rooms that use the fixture calendar.
     private Boolean tradeSetupPending;
+    // Existing published dates remain readable until this room next adds a window.
     private Instant tradeOpensAt;
     private Instant tradeClosesAt;
     private Instant secondTradeOpensAt;
     private Instant secondTradeClosesAt;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @lombok.ToString.Exclude
+    @lombok.EqualsAndHashCode.Exclude
+    @ElementCollection
+    @CollectionTable(name = "room_trade_windows", joinColumns = @JoinColumn(name = "room_id"))
+    @OrderColumn(name = "window_index")
+    private List<RoomTradeWindow> tradeWindows = new ArrayList<>();
 
     @com.fasterxml.jackson.annotation.JsonIgnore
     @lombok.ToString.Exclude
@@ -87,6 +96,12 @@ public class RoomEntity {
     @CollectionTable(name = "room_weeks", joinColumns = @JoinColumn(name = "room_id"))
     @OrderColumn(name = "week_index")
     private List<RoomWeek> weeks = new ArrayList<>();
+
+    @Column(name = "captain_lock_minutes")
+    private Integer captainLockMinutes;
+
+    @Column(name = "booster_lock_minutes")
+    private Integer boosterLockMinutes;
 
     /** Max players per team for this room (default 25). */
     @Column(name = "max_players_per_team")

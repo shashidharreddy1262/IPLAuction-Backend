@@ -54,7 +54,7 @@ public class TradeWindowEmail {
 
                         Trading closes on %s. Both owners must agree before closing.
 
-                        Open Team management → Trading window to propose or review a swap.
+                        Open Team management → Trading window to propose or review a trade.
                         %s/team-management/%s?view=trades
                         """.formatted(room.toUpperCase(Locale.ROOT), DEADLINE.format(delivery.getClosesAt()), frontend, room));
                 mail.send(message);

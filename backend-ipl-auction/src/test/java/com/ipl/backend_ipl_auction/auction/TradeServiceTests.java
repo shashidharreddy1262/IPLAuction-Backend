@@ -141,9 +141,72 @@ class TradeServiceTests {
         assertThat(window.intervals()).hasSize(2);
         assertThat(window.intervals().getFirst()).isEqualTo(first);
         assertThat(window.intervals().getLast().opensAt()).isEqualTo(first.closesAt());
+        var more = new TradeWindows.Schedule(List.of(
+                new TradeWindows.Dates(end.plusDays(1), end.plusDays(2)),
+                new TradeWindows.Dates(end.plusDays(3), end.plusDays(4))));
+        assertThatThrownBy(() -> trades.scheduleTrading(room, "a", more)).isInstanceOf(IllegalStateException.class);
+        trades.scheduleTrading(room, "host", more);
+        assertThatThrownBy(() -> trades.scheduleTrading(room, "host", more)).hasMessageContaining("overlap");
+        restart();
+        results(auction, room, "phone", "Bunty", Role.PARTICIPANT);
+        var intervals = trades.list(room, "phone").window().intervals();
+        assertThat(intervals).hasSize(4).startsWith(first, window.intervals().getLast());
+        when(clock.instant()).thenReturn(intervals.get(2).opensAt());
+        assertThat(trades.list(room, "phone").window().phase()).isEqualTo(TradeWindows.Phase.OPEN);
+        trades.propose(room, "phone", proposal);
+        when(clock.instant()).thenReturn(intervals.get(2).closesAt());
+        var gap = trades.list(room, "phone").window();
+        assertThat(gap.phase()).isEqualTo(TradeWindows.Phase.SCHEDULED);
+        assertThat(gap.opensAt()).isEqualTo(intervals.getLast().opensAt());
+        assertThatThrownBy(() -> trades.propose(room, "phone", proposal)).hasMessageContaining("closed");
+        when(clock.instant()).thenReturn(intervals.getLast().closesAt());
+        assertThat(trades.list(room, "phone").window().phase()).isEqualTo(TradeWindows.Phase.CLOSED);
+    }
+
+    @Test
+    void validatesTheEntireScheduleBeforePublishingOrQueuingNotices() {
+        auction.endAuction(room, "host");
+        var entity = rooms.findByRoomCode(room).orElseThrow();
+        entity.setTradeSetupPending(true);
+        rooms.save(entity);
+        var start = LocalDateTime.parse("2027-03-15T17:30");
+        var first = new TradeWindows.Dates(start, start.plusDays(1));
+        var second = new TradeWindows.Dates(start.plusDays(1), start.plusDays(2));
+        var overlap = new TradeWindows.Dates(start.plusHours(47), start.plusDays(3));
+        long before = notices.count();
+        assertThatThrownBy(() -> trades.scheduleTrading(room, "host", new TradeWindows.Schedule(List.of())))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> trades.scheduleTrading(room, "host",
-                new TradeWindows.Schedule(null, null, end.plusDays(1), end.plusDays(2))))
-                .hasMessageContaining("already");
+                new TradeWindows.Schedule(List.of(first, second, overlap)))).hasMessageContaining("overlap");
+        assertThat(notices.count()).isEqualTo(before);
+        assertThat(trades.list(room, "a").window().intervals()).isEmpty();
+        var third = new TradeWindows.Dates(start.plusDays(2), start.plusDays(3));
+        trades.scheduleTrading(room, "host", new TradeWindows.Schedule(List.of(first, second, third)));
+        assertThat(trades.list(room, "a").window().intervals()).hasSize(3);
+        assertThat(notices.count()).isEqualTo(before + 9);
+    }
+
+    @Test
+    void appendsAfterTwoOldWindowsWithoutReissuingTheirEmails() {
+        auction.endAuction(room, "host");
+        var entity = rooms.findByRoomCode(room).orElseThrow();
+        var now = clock.instant();
+        entity.setTradeOpensAt(now.minusSeconds(240));
+        entity.setTradeClosesAt(now.minusSeconds(180));
+        entity.setSecondTradeOpensAt(now.minusSeconds(120));
+        entity.setSecondTradeClosesAt(now.minusSeconds(60));
+        rooms.save(entity);
+        var old = trades.list(room, "a").window();
+        assertThat(old.phase()).isEqualTo(TradeWindows.Phase.CLOSED);
+        long before = notices.count();
+        var start = LocalDateTime.parse("2027-03-15T17:30");
+        trades.scheduleTrading(room, "host", new TradeWindows.Schedule(List.of(
+                new TradeWindows.Dates(start, start.plusDays(1)))));
+        var current = trades.list(room, "a").window();
+        assertThat(current.intervals()).hasSize(3);
+        assertThat(current.intervals().subList(0, 2)).isEqualTo(old.intervals());
+        assertThat(current.phase()).isEqualTo(TradeWindows.Phase.OPEN);
+        assertThat(notices.count()).isEqualTo(before + 3);
     }
 
     @Test
@@ -230,6 +293,7 @@ class TradeServiceTests {
         player.setId(id);
         player.setName(id);
         player.setBasePriceCr(price);
+        player.setFranchise("RCB");
         player.setStatus(PlayerStatus.AVAILABLE);
         players.save(player);
     }
@@ -270,8 +334,8 @@ class TradeServiceTests {
         assertThat(team.getPurseRemaining()).isEqualTo(117);
         assertThat(team.getPlayers()).extracting("id").containsExactlyInAnyOrder("head", "extra");
         var weekly = new WeeklyPickService(auction, picks, boosters, replacements, new TransactionTemplate(manager),
-                new RoomSchedule(rooms, fixtures, boosters, picks, 2027));
-        var week = weekly.schedule(room, "phone", null).currentWeek();
+                new RoomSchedule(rooms, fixtures, boosters, picks, 2027, clock));
+        var week = "2027-03-22";
         var selection = new WeeklyPickService.Selection(week, "head", "extra");
         assertThat(weekly.schedule(room, "phone", selection).selections()).containsExactly(selection);
         var id = trades.propose(room, "phone", proposal);

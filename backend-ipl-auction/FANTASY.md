@@ -187,16 +187,18 @@ sample and provisional scores in the UI. Refresh after a new report is saved.
 Handle 404 for unknown rooms or a disabled demo, 409 for unfinished auctions
 or empty squads with no teams, and 503 for missing or invalid reports.
 
-## Booster cards
+## Weekly picks
 
-After an auction, sign in as a participant and open **Team management → Booster cards**. Select a match week from the room calendar. Captain Duo renews weekly. Pick two different players you own for 2× captain and 1.5× vice-captain points. Update the pair before a match starts. Trades and replacements do not transfer captaincy.
+After an auction, sign in as a participant and open **Team management → Weekly picks**. You can plan any scheduled week in advance, even before the season starts. Choose two different squad players whose franchises play that week. Your captain earns 2× and your vice-captain earns 1.5×. Trades and replacements do not transfer captaincy.
 
-Each team can use each special card once per season in its room. Choose a week, select one card, then choose and confirm one upcoming match before kickoff. The card doubles eligible points for that match only, including on doubleheader days. The weekly captain and vice-captain still apply to other matches that week. A team can reserve at most one special card per week. A saved card cannot be moved by the participant.
+Captain picks close **60 minutes before the first match of the week** by default. Each booster closes **60 minutes before the selected match**. For a 7:30 pm IST match, save before 6:30 pm IST. The server rejects submissions at or after the deadline. The auctioneer can change these two lead times independently under **Schedule → Pick deadlines**. Both apply across the room and zero closes picks at match time.
+
+Save captain picks and boosters separately. You can still use a booster on a later match after captain picks close. Each team can use each special card once per season in its room, with at most one card per week. Choose a week, select one card, then confirm one match featuring at least one player from your squad. The card doubles eligible points for that match only, including on doubleheader days. A saved card cannot be moved by the participant.
 
 | Card | Players earning 2× |
 | --- | --- |
 | Double Power | All players on your team at match start |
-| Indian Warrior | Indian players |
+| Indian Stars (`INDIAN_WARRIOR`) | Indian players |
 | Overseas Stars | Overseas players |
 
 An eligible captain earns 4× and an eligible vice-captain earns 3×. For example, Double Power with a 200-point captain and a 100-point vice-captain contributes 800 + 300 = 1,100. Both email and in-app rankings use these multipliers and preserve fractional points. Missing countries receive neither nationality bonus. New purchases and replacements retain country for scoring. Older squads fall back to room overrides and the league catalog.
@@ -209,7 +211,7 @@ The participant session identifies the team. Send `{}` to `/app/rooms/{roomId}/p
 
 Both responses go privately to `/user/queue/picks`. The response includes `currentWeek`, current and future captain `selections`, and `boosterWeeks` and `boosterMatches` mapping each card name to its week start date and room match number. Each room gets its own cards. Old weekly reservations without a match cannot award points. Choose a match to activate each such card.
 
-**Weekly history** shows each saved week, including weeks with a special card alone. Expand **Earlier picks** to review changes or **Upcoming weeks** to see reservations. Each history entry includes `picks`, `booster`, `lockedAt`, `matchNumber` and `matchStartsAt`. Times display in India.
+**Weekly history** shows saved weeks with their week numbers and dates, including weeks with a special card alone. Expand **Earlier picks** to review changes. **Upcoming weeks** shows advance selections. Each history entry includes `picks`, `booster`, `lockedAt`, `matchNumber` and `matchStartsAt`. Times display in India.
 
 The fixture list has no CricketData UUIDs. For a season bonus, the report's explicit `dateTimeGMT` must match the unique kickoff instant saved for that room's fixture. Use matching kickoffs in test reports. Weekly picks still use midnight IST for date-only reports and processing time for undated reports. Neither fallback awards a season bonus. Email shows one configured match at a time. The fictional demo ignores room selections.
 

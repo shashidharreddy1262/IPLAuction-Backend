@@ -74,5 +74,13 @@ class TradeWindowEmailTests {
         sender.sendDue();
         new TradeWindowEmail(notices, windows, mail, smtp, "https://auction.example").sendDue();
         verify(mail, times(4)).send(any(SimpleMailMessage.class));
+        windows.configure("abcd", new TradeWindows.Schedule(List.of(
+                new TradeWindows.Dates(first.plusDays(2), first.plusDays(2).plusHours(1)))), windows.now());
+        sender.sendDue();
+        verify(mail, times(4)).send(any(SimpleMailMessage.class));
+        when(clock.instant()).thenReturn(opening.plusSeconds(2 * 86400));
+        sender.sendDue();
+        sender.sendDue();
+        verify(mail, times(6)).send(any(SimpleMailMessage.class));
     }
 }

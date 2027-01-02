@@ -1,7 +1,9 @@
 package com.ipl.backend_ipl_auction.fantasy;
 
 import com.ipl.backend_ipl_auction.auction.model.League;
+import com.ipl.backend_ipl_auction.auction.model.Player;
 import com.ipl.backend_ipl_auction.fantasy.FixtureController.Match;
+import com.ipl.backend_ipl_auction.fantasy.FixtureController.PickDeadlines;
 import com.ipl.backend_ipl_auction.fantasy.FixtureController.SeasonSchedule;
 import com.ipl.backend_ipl_auction.persistence.entity.*;
 import com.ipl.backend_ipl_auction.persistence.repository.BoosterPlayRepository;
@@ -14,9 +16,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 import static com.ipl.backend_ipl_auction.fantasy.WeeklyPickService.INDIA;
@@ -24,6 +28,8 @@ import static com.ipl.backend_ipl_auction.fantasy.WeeklyPickService.weekOf;
 
 @Service
 public class RoomSchedule {
+    private static final DateTimeFormatter DEADLINE_LABEL =
+            DateTimeFormatter.ofPattern("d MMM, h:mm a", Locale.ENGLISH).withZone(INDIA);
     private static final Set<String> IPL_TEAMS = Set.of("CSK", "DC", "GT", "KKR", "LSG", "MI", "PBKS", "RCB", "RR", "SRH");
     private static final Set<String> IPL_STAGES = Set.of("League", "Qualifier 1", "Eliminator", "Qualifier 2", "Final");
     private final RoomRepository rooms;
@@ -39,8 +45,8 @@ public class RoomSchedule {
         this(rooms, fixtures, boosters, picks, season, Clock.systemUTC());
     }
 
-    RoomSchedule(RoomRepository rooms, IplFixtureRepository fixtures, BoosterPlayRepository boosters,
-                 WeeklyPickRepository picks, int season, Clock clock) {
+    public RoomSchedule(RoomRepository rooms, IplFixtureRepository fixtures, BoosterPlayRepository boosters,
+                        WeeklyPickRepository picks, int season, Clock clock) {
         this.rooms = rooms;
         this.fixtures = fixtures;
         this.boosters = boosters;
@@ -81,8 +87,31 @@ public class RoomSchedule {
     }
 
     // Called inside the transaction saving a captain pair or a booster.
-    List<RoomWeek> lockWeeks(String code) {
-        return weeks(rooms.lockByRoomCode(code).orElseThrow());
+    SeasonSchedule lockSchedule(String code) {
+        return calendar(rooms.lockByRoomCode(code).orElseThrow());
+    }
+
+    void checkCaptains(SeasonSchedule schedule, LocalDate week, List<Player> pair, Instant now) {
+        // Include finished matches. A later game must never reopen this week's captain picks.
+        var matches = schedule.matches().stream().filter(m -> m.weekStart().equals(week)).toList();
+        var first = matches.stream().min(Comparator.comparing(Match::startsAt))
+                .orElseThrow(() -> new IllegalArgumentException("Choose a week with a scheduled match."));
+        checkDeadline(first, now, schedule.deadlines().captainMinutes(), "Captain and vice-captain picks for this week");
+        if (pair.stream().anyMatch(player -> matches.stream().noneMatch(match -> playing(player, match)))) {
+            throw new IllegalArgumentException("Choose two players from teams playing this week.");
+        }
+    }
+
+    private static boolean playing(Player player, Match match) {
+        var team = Objects.toString(player.getFranchise(), "").strip();
+        return team.equalsIgnoreCase(match.teamOne()) || team.equalsIgnoreCase(match.teamTwo());
+    }
+
+    private static void checkDeadline(Match match, Instant now, int minutes, String subject) {
+        var deadline = match.startsAt().toInstant().minus(Duration.ofMinutes(minutes));
+        if (!now.isBefore(deadline)) {
+            throw new IllegalArgumentException(subject + " closed at " + DEADLINE_LABEL.format(deadline) + " IST.");
+        }
     }
 
     private SeasonSchedule calendar(RoomEntity room) {
@@ -99,9 +128,27 @@ public class RoomSchedule {
                     kickoff.toOffsetDateTime(), weekOf(kickoff.toInstant()), false));
         });
         var weeks = weeks(room);
+        var deadlines = new PickDeadlines(
+                Objects.requireNonNullElse(room.getCaptainLockMinutes(), PickDeadlines.DEFAULT.captainMinutes()),
+                Objects.requireNonNullElse(room.getBoosterLockMinutes(), PickDeadlines.DEFAULT.boosterMinutes()));
         return new SeasonSchedule(season, INDIA.getId(), matches.values().stream()
                 .map(match -> MatchWeeks.assign(weeks, match))
-                .sorted(Comparator.comparing(Match::startsAt).thenComparingInt(Match::matchNumber)).toList(), weeks);
+                .sorted(Comparator.comparing(Match::startsAt).thenComparingInt(Match::matchNumber)).toList(), weeks, deadlines);
+    }
+
+    @Transactional
+    public SeasonSchedule saveDeadlines(String code, String subject, PickDeadlines deadlines) {
+        var room = rooms.lockByRoomCode(code.toLowerCase(Locale.ROOT)).orElseThrow();
+        if (subject == null || !subject.equals(room.getAuctioneerGoogleSubject())) {
+            throw new SecurityException("Only the auctioneer for this room can set pick deadlines.");
+        }
+        if (deadlines.captainMinutes() == null || deadlines.captainMinutes() < 0
+                || deadlines.boosterMinutes() == null || deadlines.boosterMinutes() < 0) {
+            throw new IllegalArgumentException("Enter zero or more minutes for both deadlines.");
+        }
+        room.setCaptainLockMinutes(deadlines.captainMinutes());
+        room.setBoosterLockMinutes(deadlines.boosterMinutes());
+        return calendar(room);
     }
 
     @Transactional
@@ -235,10 +282,9 @@ public class RoomSchedule {
     }
 
     // Called inside the same transaction as the weekly picks. Serialize with any auctioneer edits.
-    void reserve(String code, Long team, Booster card, Integer number, LocalDate week) {
+    void reserve(SeasonSchedule schedule, Long team, List<Player> squad, Booster card, Integer number, LocalDate week, Instant now) {
         if (number == null) throw new IllegalArgumentException("Choose one match for this booster.");
-        var room = rooms.lockByRoomCode(code).orElseThrow();
-        var matches = calendar(room).matches();
+        var matches = schedule.matches();
         var fixture = match(matches, number);
         var kickoff = fixture.startsAt().toInstant();
         var existing = boosters.findByTeamId(team);
@@ -255,8 +301,11 @@ public class RoomSchedule {
         if (existing.stream().anyMatch(row -> row.getCard() != card && week.equals(row.getWeekStart()))) {
             throw new IllegalArgumentException("You can play only one special card per week.");
         }
-        var now = now();
         if (!now.isBefore(kickoff)) throw new IllegalArgumentException("That match has already started.");
+        checkDeadline(fixture, now, schedule.deadlines().boosterMinutes(), "Season boosters for match " + number);
+        if (squad.stream().noneMatch(player -> playing(player, fixture))) {
+            throw new IllegalArgumentException("Your squad has no players from either team in this match.");
+        }
         play.lockMatch(number, week, kickoff, now);
         boosters.save(play);
     }
