@@ -26,6 +26,7 @@ import org.springframework.stereotype.Controller;
 import java.util.Map;
 
 @Controller
+@lombok.extern.slf4j.Slf4j
 @RequiredArgsConstructor
 public class AuctionWebSocketController {
 
@@ -158,15 +159,20 @@ public class AuctionWebSocketController {
     @MessageMapping("/rooms/{roomId}/select-player")
     public void selectPlayer(@DestinationVariable String roomId, @Header("simpSessionId") String sessionId,
                              @Payload PlayerSelectedMessage message) {
+        long start = System.nanoTime();
         auctionRoomService.selectNextPlayer(roomId, sessionId, message.getPlayerId());
+        long committed = System.nanoTime();
         broadcastState(roomId);
+        logLatency("select", start, committed);
     }
 
     @MessageMapping("/rooms/{roomId}/place-bid")
     public void placeBid(@DestinationVariable String roomId, @Header("simpSessionId") String sessionId,
                          @Payload PlaceBidMessage message) {
+        long start = System.nanoTime();
         BidResult result = auctionRoomService.placeBid(roomId, sessionId, message.getTeamId(),
                 message.getPlayerId(), message.getBidAmount());
+        long committed = System.nanoTime();
         if (!result.accepted()) {
             throw new IllegalStateException(result.reason());
         }
@@ -184,13 +190,17 @@ public class AuctionWebSocketController {
         messagingTemplate.convertAndSend("/topic/room/" + roomId + "/bid", update);
         // Broadcast full room state so all clients (and pollers) see currentBid and highestBidderTeamId
         broadcastState(roomId);
+        logLatency("bid", start, committed);
     }
 
     @MessageMapping("/rooms/{roomId}/sell-player")
     public void sellPlayer(@DestinationVariable String roomId,
                            @Header("simpSessionId") String sessionId) {
+        long start = System.nanoTime();
         SoldResult result = auctionRoomService.markPlayerSold(roomId, sessionId);
+        long committed = System.nanoTime();
         broadcastState(roomId);
+        logLatency("sell", start, committed);
         PlayerOutcomeEvent event = PlayerOutcomeEvent.builder()
                 .roomId(roomId)
                 .playerId(result.playerId())
@@ -228,6 +238,14 @@ public class AuctionWebSocketController {
     public void endAuction(@DestinationVariable String roomId, @Header("simpSessionId") String sessionId) {
         auctionRoomService.endAuction(roomId, sessionId);
         broadcastState(roomId);
+    }
+
+    private void logLatency(String action, long start, long committed) {
+        long queued = System.nanoTime();
+        if (queued - start >= 250_000_000L) {
+            log.warn("Slow auction action={} serviceMs={} broadcastEnqueueMs={}", action,
+                    (committed - start) / 1_000_000, (queued - committed) / 1_000_000);
+        }
     }
 
     /** Broadcasts the same room state to every subscriber (auctioneer and participants). Single source of truth. */

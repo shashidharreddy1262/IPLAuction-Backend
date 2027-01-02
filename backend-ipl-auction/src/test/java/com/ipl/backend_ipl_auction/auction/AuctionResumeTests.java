@@ -141,6 +141,31 @@ class AuctionResumeTests {
     }
 
     @Test
+    void failedSnapshotUpdateLeavesTheLeaderAndBidHistoryUnchanged() {
+        var player = new PlayerEntity();
+        player.setId("failed-write");
+        player.setName("Test player");
+        player.setStatus(PlayerStatus.AVAILABLE);
+        player.setBasePriceCr(2);
+        players.save(player);
+        var request = roomRequest("Host");
+        request.setMinPlayersPerTeam(1);
+        var service = restart();
+        String room = service.createRoom(request, account("Host")).roomId();
+        join(service, room, "owner", "Host", Role.AUCTIONEER);
+        var seat = join(service, room, "team", "Bunty", Role.PARTICIPANT);
+        service.startAuction(room, "owner");
+        service.selectNextPlayer(room, "owner", "failed-write");
+        var saved = states.findByRoom_Id(rooms.findByRoomCode(room).orElseThrow().getId()).orElseThrow();
+        states.deleteById(saved.getId());
+
+        assertThatThrownBy(() -> service.placeBid(room, "team", seat.teamId(), "failed-write", 2))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("snapshot");
+        assertThat(service.requireRoom(room).getHighestBidderTeamId()).isNull();
+        assertThat(bids.findByRoomCodeOrderByIdAsc(room)).isEmpty();
+    }
+
+    @Test
     void closingHostTabKeepsSettingsAndLiveBidAndEndingClosesOnlyTheAuction() {
         var player = new PlayerEntity();
         player.setId("open-lot");

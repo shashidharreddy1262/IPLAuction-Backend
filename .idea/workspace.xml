@@ -6,9 +6,10 @@
   <component name="ChangeListManager">
     <list default="true" id="7a156db2-a3af-4266-bb37-306b353c9222" name="Changes" comment="ipl2027-change4">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auth/GoogleAuthController.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auth/GoogleAuthController.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/resources/application.properties" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/resources/application.properties" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/auth/GoogleSessionTests.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/auth/GoogleSessionTests.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/service/AuctionRoomService.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/auction/service/AuctionRoomService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/repository/RoomStateRepository.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/persistence/repository/RoomStateRepository.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/websocket/AuctionWebSocketController.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/main/java/com/ipl/backend_ipl_auction/websocket/AuctionWebSocketController.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/auction/AuctionResumeTests.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend-ipl-auction/src/test/java/com/ipl/backend_ipl_auction/auction/AuctionResumeTests.java" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -16,6 +17,11 @@
     <option name="LAST_RESOLUTION" value="IGNORE" />
   </component>
   <component name="Git.Settings">
+    <option name="RECENT_BRANCH_BY_REPOSITORY">
+      <map>
+        <entry key="$PROJECT_DIR$" value="ipl2027change1" />
+      </map>
+    </option>
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
   </component>
   <component name="GitHubPullRequestSearchHistory">{
@@ -66,7 +72,7 @@
     "RunOnceActivity.typescript.service.memoryLimit.init": "true",
     "Spring Boot.BackendIplAuctionApplication.executor": "Run",
     "codeWithMe.voiceChat.enabledByDefault": "false",
-    "git-widget-placeholder": "ipl2027change1",
+    "git-widget-placeholder": "master",
     "kotlin-language-version-configured": "true",
     "last_opened_file_path": "C:/Users/Harsha/Downloads/backend-ipl-auction",
     "node.js.detected.package.eslint": "true",

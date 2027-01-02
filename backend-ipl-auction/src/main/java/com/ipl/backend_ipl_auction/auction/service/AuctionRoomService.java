@@ -444,6 +444,10 @@ public class AuctionRoomService {
         }
     }
 
+    private static void requireSnapshot(int updated) {
+        if (updated != 1) throw new IllegalStateException("Auction recovery snapshot missing");
+    }
+
     public void selectNextPlayer(String roomId, String sessionId, String playerId) {
         String id = playerId != null ? String.valueOf(playerId).trim() : null;
         if (id == null || id.isEmpty()) {
@@ -460,12 +464,17 @@ public class AuctionRoomService {
                     .filter(p -> id.equals(p.getId()))
                     .findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("Player not available: " + id));
+            String available = state.getAvailablePlayers().stream().map(Player::getId)
+                    .filter(other -> !id.equals(other)).collect(Collectors.joining(","));
+            String reauction = state.getAvailablePlayers().stream().filter(p -> "reauction".equals(p.getSetId()))
+                    .map(Player::getId).filter(other -> !id.equals(other)).collect(Collectors.joining(","));
+            transactions.executeWithoutResult(tx -> requireSnapshot(roomStateRepository.openLot(
+                    state.getRoomId(), id, player.getBasePriceCr(), available, reauction)));
             player.setStatus(PlayerStatus.IN_AUCTION);
             state.setCurrentPlayer(player);
             state.setCurrentBid(player.getBasePriceCr());
             state.setHighestBidderTeamId(null);
             state.getAvailablePlayers().removeIf(p -> id.equals(p.getId()));
-            persistRoomState(state);
         } finally {
             state.getLock().unlock();
         }
@@ -527,20 +536,13 @@ public class AuctionRoomService {
                 }
             }
 
-            double previous = state.getCurrentBid();
-            Long leader = state.getHighestBidderTeamId();
+            // Commit history and the recovery snapshot together before exposing the new leader.
+            transactions.executeWithoutResult(tx -> {
+                bids.save(new BidEntity(state.getRoomId(), teamId, playerId, state.getCurrentPlayer().getName(), bidAmount));
+                requireSnapshot(roomStateRepository.updateLot(state.getRoomId(), playerId, bidAmount, teamId));
+            });
             state.setCurrentBid(bidAmount);
             state.setHighestBidderTeamId(teamId);
-            try {
-                transactions.executeWithoutResult(tx -> {
-                    bids.save(new BidEntity(state.getRoomId(), teamId, playerId, state.getCurrentPlayer().getName(), bidAmount));
-                    persistRoomState(state);
-                });
-            } catch (RuntimeException error) {
-                state.setCurrentBid(previous);
-                state.setHighestBidderTeamId(leader);
-                throw error;
-            }
             return BidResult.accepted(state.getCurrentPlayer(), state.getCurrentBid(), team);
         } finally {
             state.getLock().unlock();
@@ -575,33 +577,33 @@ public class AuctionRoomService {
                 throw new IllegalStateException("Team cannot afford player");
             }
 
-            team.setPurseRemaining(team.getPurseRemaining() - price);
+            double remaining = team.getPurseRemaining() - price;
+            transactions.executeWithoutResult(tx -> {
+                TeamEntity teamEntity = teamRepository.findById(teamId)
+                        .orElseThrow(() -> new IllegalStateException("Team entity not found for id " + teamId));
+                teamEntity.setPurseRemaining(remaining);
+
+                TeamPlayerEntity teamPlayerEntity = new TeamPlayerEntity();
+                teamPlayerEntity.setPlayerId(player.getId());
+                teamPlayerEntity.setPlayerName(player.getName());
+                teamPlayerEntity.setPlayerRole(player.getRole());
+                teamPlayerEntity.setPlayerCountry(player.getCountry());
+                teamPlayerEntity.setPlayerFranchise(player.getFranchise());
+                teamPlayerEntity.setPrice(price);
+                teamPlayerEntity.setTeam(teamEntity);
+
+                teamPlayerRepository.save(teamPlayerEntity);
+                requireSnapshot(roomStateRepository.updateLot(state.getRoomId(), null, 0, null));
+            });
+            team.setPurseRemaining(remaining);
             player.setSoldPriceCr(price);
             team.getPlayers().add(player);
             player.setStatus(PlayerStatus.SOLD);
             state.getAvailablePlayers().removeIf(p -> p.getId().equals(player.getId()));
 
-            // persist purchase in DB
-            TeamEntity teamEntity = teamRepository.findById(teamId)
-                    .orElseThrow(() -> new IllegalStateException("Team entity not found for id " + teamId));
-            teamEntity.setPurseRemaining(team.getPurseRemaining());
-
-            TeamPlayerEntity teamPlayerEntity = new TeamPlayerEntity();
-            teamPlayerEntity.setPlayerId(player.getId());
-            teamPlayerEntity.setPlayerName(player.getName());
-            teamPlayerEntity.setPlayerRole(player.getRole());
-            teamPlayerEntity.setPlayerCountry(player.getCountry());
-            teamPlayerEntity.setPlayerFranchise(player.getFranchise());
-            teamPlayerEntity.setPrice(price);
-            teamPlayerEntity.setTeam(teamEntity);
-
-            teamPlayerRepository.save(teamPlayerEntity);
-            teamRepository.save(teamEntity);
-
             state.setCurrentPlayer(null);
             state.setCurrentBid(0);
             state.setHighestBidderTeamId(null);
-            persistRoomState(state);
             return new SoldResult(player.getId(), player.getName(), team.getName(), price);
         } finally {
             state.getLock().unlock();
