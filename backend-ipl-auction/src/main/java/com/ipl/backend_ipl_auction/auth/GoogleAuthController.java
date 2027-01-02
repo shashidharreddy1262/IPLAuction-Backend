@@ -55,7 +55,7 @@ public class GoogleAuthController {
     @PostMapping("/google")
     public ResponseEntity<?> signIn(HttpServletRequest request, @RequestBody Credential body) {
         var session = request.getSession(false);
-        if (session == null) return ResponseEntity.status(401).build();
+        if (session == null) return ResponseEntity.status(401).body("SESSION_MISSING");
         synchronized (session) {
             String nonce = (String) session.getAttribute(NONCE);
             GoogleAccount account;
